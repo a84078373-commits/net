@@ -678,17 +678,29 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     # ─── API routes ─────────────────────────────────────────────
 
-    def get_stored_openai_key() -> str:
+    def _setting_value(key: str) -> str:
         with database.connect() as db:
             row = db.execute(
-                "SELECT value FROM app_settings WHERE key IN ('openai_api_key','gemini_api_key') "
-                "ORDER BY CASE key WHEN 'openai_api_key' THEN 0 ELSE 1 END LIMIT 1"
+                'SELECT value FROM app_settings WHERE key=?', (key,)
             ).fetchone()
-        stored = (row['value'] if row and row['value'] else '') or ''
-        return stored.strip() or default_openai_api_key()
+        return ((row['value'] if row and row['value'] else '') or '').strip()
 
-    # Backward-compatible alias for older call sites.
-    get_stored_gemini_key = get_stored_openai_key
+    def get_ai_provider() -> str:
+        provider = (_setting_value('ai_provider') or 'openai').lower()
+        return 'gemini' if provider == 'gemini' else 'openai'
+
+    def get_stored_openai_key() -> str:
+        return _setting_value('openai_api_key') or default_openai_api_key()
+
+    def get_stored_gemini_key() -> str:
+        return _setting_value('gemini_api_key') or (
+            os.getenv('SMARTCARE_GEMINI_API_KEY') or ''
+        ).strip()
+
+    def get_active_ai_key() -> str:
+        if get_ai_provider() == 'gemini':
+            return get_stored_gemini_key()
+        return get_stored_openai_key()
 
     def run_openai_analysis(text: str) -> dict:
         api_key = get_stored_openai_key()
@@ -736,14 +748,87 @@ def create_app(settings: Settings | None = None) -> Flask:
             raise _ApiError(502, 'استجابة OpenAI غير صالحة')
         if not isinstance(analysis, str) or not analysis.strip():
             raise _ApiError(502, 'استجابة OpenAI غير صالحة')
-        return {'analysis': analysis.strip(), 'model': used_model}
+        return {
+            'analysis': analysis.strip(),
+            'model': used_model,
+            'provider': 'openai',
+        }
 
-    # Backward-compatible alias
-    run_gemini_analysis = run_openai_analysis
+    def run_gemini_analysis(text: str) -> dict:
+        api_key = get_stored_gemini_key()
+        if not api_key:
+            raise _ApiError(
+                400,
+                'لم يضبط المدير مفتاح Gemini بعد؛ احفظه مرة واحدة من لوحة الإدارة',
+            )
+        models = [
+            'gemini-2.0-flash',
+            'gemini-1.5-flash',
+            'gemini-1.5-flash-latest',
+            'gemini-pro',
+        ]
+        payload = {
+            'contents': [
+                {
+                    'parts': [
+                        {
+                            'text': AI_INSTRUCTIONS[current_lang()] + '\n\n' + text
+                        }
+                    ]
+                }
+            ]
+        }
+        last_body = None
+        used_model = None
+        try:
+            for model in models:
+                response = httpx.post(
+                    f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                    params={'key': api_key},
+                    json=payload,
+                    timeout=45,
+                )
+                last_body = response
+                used_model = model
+                if response.status_code < 400:
+                    break
+            else:
+                detail, params = 'مفتاح Gemini مرفوض أو غير صالح', {}
+                try:
+                    err = last_body.json().get('error', {}).get('message')
+                    if err:
+                        detail, params = 'رفض Gemini: {error}', {'error': err}
+                except Exception:
+                    pass
+                raise _ApiError(502, detail, **params)
+        except httpx.HTTPError:
+            raise _ApiError(502, 'تعذر الاتصال بخدمة Gemini')
+        try:
+            analysis = last_body.json()['candidates'][0]['content']['parts'][0]['text']
+        except (KeyError, IndexError, TypeError):
+            raise _ApiError(502, 'استجابة Gemini غير صالحة')
+        if not isinstance(analysis, str) or not analysis.strip():
+            raise _ApiError(502, 'استجابة Gemini غير صالحة')
+        return {
+            'analysis': analysis.strip(),
+            'model': used_model,
+            'provider': 'gemini',
+        }
+
+    def run_ai_analysis(text: str) -> dict:
+        if get_ai_provider() == 'gemini':
+            return run_gemini_analysis(text)
+        return run_openai_analysis(text)
 
     @app.get('/api/network-config')
     def network_config():
-        ai_on = bool(get_stored_openai_key())
+        ai_on = bool(get_active_ai_key())
+        provider = get_ai_provider()
+        missing = (
+            tr('المدير لم يحفظ مفتاح Gemini في الخادم بعد')
+            if provider == 'gemini'
+            else tr('المدير لم يحفظ مفتاح OpenAI في الخادم بعد')
+        )
         return jsonify(
             {
                 'quality': QUALITY,
@@ -767,9 +852,8 @@ def create_app(settings: Settings | None = None) -> Flask:
                 },
                 'ai': {
                     'available': ai_on,
-                    'reason': None
-                    if ai_on
-                    else tr('المدير لم يحفظ مفتاح OpenAI في الخادم بعد'),
+                    'provider': provider,
+                    'reason': None if ai_on else missing,
                 },
                 'carrier': {
                     'available': False,
@@ -2382,7 +2466,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                 'published_cells': len(cells),
                 'ready_cells': len(ready_cells),
                 'speed_available': available,
-                'ai_available': bool(get_stored_gemini_key()),
+                'ai_available': bool(get_active_ai_key()),
                 'generated_at': now,
                 'empty': n == 0,
             }
@@ -2439,9 +2523,12 @@ def create_app(settings: Settings | None = None) -> Flask:
             shared = db.execute(
                 'SELECT count(*) FROM network_measurements WHERE cell_y IS NOT NULL'
             ).fetchone()[0]
+            provider = get_ai_provider()
             openai_row = db.execute(
-                "SELECT value FROM app_settings WHERE key IN ('openai_api_key','gemini_api_key') "
-                "ORDER BY CASE key WHEN 'openai_api_key' THEN 0 ELSE 1 END LIMIT 1"
+                "SELECT value FROM app_settings WHERE key='openai_api_key'"
+            ).fetchone()
+            gemini_row = db.execute(
+                "SELECT value FROM app_settings WHERE key='gemini_api_key'"
             ).fetchone()
             avgs = db.execute(
                 '''SELECT AVG(download_mbps) AS avg_dl, AVG(upload_mbps) AS avg_ul, AVG(ping_ms) AS avg_ping,
@@ -2470,8 +2557,10 @@ def create_app(settings: Settings | None = None) -> Flask:
                 'last_measurement_at': avgs['last_test'],
                 'by_connection': [dict(r) for r in by_type],
                 'top_users': [dict(r) for r in recent_users],
-                'openai_configured': bool(openai_row and openai_row['value']),
-                'gemini_configured': bool(openai_row and openai_row['value']),
+                'ai_provider': provider,
+                'ai_configured': bool(get_active_ai_key()),
+                'openai_configured': bool(openai_row and (openai_row['value'] or '').strip()),
+                'gemini_configured': bool(gemini_row and (gemini_row['value'] or '').strip()),
                 'speed_enabled': cfg.speed_enabled,
                 'public_origin': cfg.public_origin or '',
                 'db_path': cfg.db,
@@ -2534,22 +2623,30 @@ def create_app(settings: Settings | None = None) -> Flask:
             ).fetchall()
         return jsonify({'items': [dict(r) for r in rows], 'limit': limit, 'offset': offset})
 
+    def _mask_secret(value: str) -> str:
+        if not value:
+            return ''
+        if len(value) > 10:
+            return value[:4] + '…' + value[-4:]
+        return tr('مضبوط')
+
     @app.get('/api/admin/settings')
     def admin_settings_get():
         require_admin(current_user())
-        key = get_stored_openai_key()
-        masked = (key[:4] + '…' + key[-4:]) if len(key) > 10 else (tr('مضبوط') if key else '')
+        openai_key = get_stored_openai_key()
+        gemini_key = get_stored_gemini_key()
+        provider = get_ai_provider()
         wa = whatsapp_otp_config()
         tok = wa.get('token_instance') or ''
-        tok_masked = (tok[:4] + '…' + tok[-4:]) if len(tok) > 10 else (tr('مضبوط') if tok else '')
+        tok_masked = _mask_secret(tok)
         return jsonify(
             {
-                'openai_api_key_set': bool(key),
-                'openai_api_key_masked': masked,
+                'ai_provider': provider,
+                'openai_api_key_set': bool(openai_key),
+                'openai_api_key_masked': _mask_secret(openai_key),
                 'openai_model': default_openai_model(),
-                # Backward-compatible aliases for older admin UI / app clients
-                'gemini_api_key_set': bool(key),
-                'gemini_api_key_masked': masked,
+                'gemini_api_key_set': bool(gemini_key),
+                'gemini_api_key_masked': _mask_secret(gemini_key),
                 'green_api': {
                     'enabled': bool(wa.get('enabled')),
                     'api_url': wa.get('api_url') or 'https://api.greenapi.com',
@@ -2584,17 +2681,40 @@ def create_app(settings: Settings | None = None) -> Flask:
         require_admin(current_user())
         body = _json_body()
         notes = []
-        if 'openai_api_key' in body or 'gemini_api_key' in body:
-            key = body.get('openai_api_key', body.get('gemini_api_key', ''))
+        if 'ai_provider' in body:
+            provider = str(body.get('ai_provider') or '').strip().lower()
+            if provider not in ('openai', 'gemini'):
+                raise _ApiError(422, 'مزود الذكاء غير صالح؛ اختر openai أو gemini')
+            set_app_setting('ai_provider', provider)
+            notes.append(
+                tr('تم اختيار مزود Gemini')
+                if provider == 'gemini'
+                else tr('تم اختيار مزود ChatGPT')
+            )
+
+        if 'openai_api_key' in body:
+            key = body.get('openai_api_key', '')
             if not isinstance(key, str) or len(key) > 512:
                 raise _ApiError(422, 'مفتاح OpenAI غير صالح أو أطول من المسموح')
             key = key.strip()
             if key:
                 set_app_setting('openai_api_key', key)
-                notes.append(tr('تم حفظ مفتاح المدير؛ يُستخدم لجميع مستخدمي الويب والتطبيق'))
+                notes.append(tr('تم حفظ مفتاح ChatGPT؛ يُستخدم لجميع مستخدمي الويب والتطبيق'))
             else:
                 set_app_setting('openai_api_key', default_openai_api_key())
-                notes.append(tr('أُعيد المفتاح الافتراضي للخادم'))
+                notes.append(tr('أُعيد مفتاح ChatGPT الافتراضي للخادم'))
+
+        if 'gemini_api_key' in body:
+            key = body.get('gemini_api_key', '')
+            if not isinstance(key, str) or len(key) > 512:
+                raise _ApiError(422, 'مفتاح Gemini غير صالح أو أطول من المسموح')
+            key = key.strip()
+            if key:
+                set_app_setting('gemini_api_key', key)
+                notes.append(tr('تم حفظ مفتاح Gemini؛ يُستخدم لجميع مستخدمي الويب والتطبيق'))
+            else:
+                set_app_setting('gemini_api_key', '')
+                notes.append(tr('تم مسح مفتاح Gemini من الخادم'))
 
         if any(
             k in body
@@ -2636,8 +2756,9 @@ def create_app(settings: Settings | None = None) -> Flask:
         return jsonify(
             {
                 'ok': True,
+                'ai_provider': get_ai_provider(),
                 'openai_api_key_set': bool(get_stored_openai_key()),
-                'gemini_api_key_set': bool(get_stored_openai_key()),
+                'gemini_api_key_set': bool(get_stored_gemini_key()),
                 'green_api_enabled': bool(wa.get('enabled')),
                 'scope': 'server_wide',
                 'note': ' • '.join(notes),
@@ -2659,15 +2780,20 @@ def create_app(settings: Settings | None = None) -> Flask:
     @app.get('/api/ai/status')
     def ai_status():
         current_user()
-        on = bool(get_stored_openai_key())
+        provider = get_ai_provider()
+        on = bool(get_active_ai_key())
         return jsonify(
             {
                 'available': on,
-                'provider': 'openai',
-                'model': default_openai_model() if on else None,
+                'provider': provider,
+                'model': default_openai_model() if on and provider == 'openai' else None,
                 'reason': None
                 if on
-                else tr('المدير لم يحفظ مفتاح OpenAI في الخادم بعد'),
+                else (
+                    tr('المدير لم يحفظ مفتاح Gemini في الخادم بعد')
+                    if provider == 'gemini'
+                    else tr('المدير لم يحفظ مفتاح OpenAI في الخادم بعد')
+                ),
             }
         )
 
@@ -2676,12 +2802,12 @@ def create_app(settings: Settings | None = None) -> Flask:
         """Any signed-in user; uses the admin-stored server key from DB."""
         current_user()
         throttle(('ai', request.remote_addr or '0'), 30 if cfg.testing else 12, 3600)
-        return jsonify(run_openai_analysis(_parse_analyze_text()))
+        return jsonify(run_ai_analysis(_parse_analyze_text()))
 
     @app.post('/api/admin/analyze')
     def admin_analyze():
         require_admin(current_user())
-        return jsonify(run_openai_analysis(_parse_analyze_text()))
+        return jsonify(run_ai_analysis(_parse_analyze_text()))
 
     @app.delete('/api/admin/users/<user_id>')
     def admin_delete_user(user_id):
@@ -2905,7 +3031,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             token=(user or {}).get('_token'),
             logged_in=bool(user),
             speed_available=available,
-            ai_available=bool(get_stored_gemini_key()),
+            ai_available=bool(get_active_ai_key()),
             limits={
                 'phase_max_bytes': 32 * MIB,
                 'min_bytes': 4 * MIB,

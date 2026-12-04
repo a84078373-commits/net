@@ -8,7 +8,7 @@
     <button type="button" class="tab" role="tab" aria-selected="false" data-tab="overview">{{ _('نظرة عامة') }}</button>
     <button type="button" class="tab" role="tab" aria-selected="false" data-tab="users">{{ _('المستخدمون') }}</button>
     <button type="button" class="tab" role="tab" aria-selected="false" data-tab="measurements">{{ _('القياسات') }}</button>
-    <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="ai">{{ _('ChatGPT والضبط') }}</button>
+    <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="ai">{{ _('الذكاء والضبط') }}</button>
   </div>
   <div id="msg" class="alert" hidden role="alert"></div>
   <div id="overview" class="tabpane" role="tabpanel"></div>
@@ -16,16 +16,28 @@
   <div id="measurements" class="tabpane" role="tabpanel"></div>
   <div id="ai" class="tabpane active" role="tabpanel">
     <div class="stack">
-      <h2 class="section-title">{{ _('مفتاح ChatGPT (OpenAI)') }}</h2>
+      <h2 class="section-title">{{ _('مزود التحليل الذكي') }}</h2>
       <p class="muted">
-        {{ _('احفظ مفتاح OpenAI (ChatGPT) مرة واحدة هنا. يُخزَّن في قاعدة بيانات الخادم ويُستخدم تلقائيًا لكل المستخدمين في الويب والتطبيق عبر صفحة/شاشة الذكاء — بدون إعادة إدخال.') }}
+        {{ _('اختر ChatGPT أو Gemini، ثم الصق مفتاح الربط. يُحفظ في الخادم ويُستخدم تلقائيًا للويب والتطبيق.') }}
       </p>
-      <label for="openai">{{ _('مفتاح ChatGPT / OpenAI (للخادم بالكامل)') }}
-        <input id="openai" type="password" autocomplete="off" dir="ltr" placeholder="sk-proj-…">
+      <fieldset class="stack" style="border:0;padding:0;margin:0">
+        <legend class="muted" style="font-weight:700;margin-bottom:0.4rem">{{ _('اختر المزود') }}</legend>
+        <label class="row" style="gap:0.5rem;align-items:center;font-weight:700">
+          <input type="radio" name="aiProvider" id="providerOpenai" value="openai" checked style="width:1.1rem;height:1.1rem;min-height:auto">
+          ChatGPT (OpenAI)
+        </label>
+        <label class="row" style="gap:0.5rem;align-items:center;font-weight:700">
+          <input type="radio" name="aiProvider" id="providerGemini" value="gemini" style="width:1.1rem;height:1.1rem;min-height:auto">
+          Gemini (Google)
+        </label>
+      </fieldset>
+      <label for="aiKey">
+        <span id="aiKeyLabelText">{{ _('مفتاح ChatGPT / OpenAI') }}</span>
+        <input id="aiKey" type="password" autocomplete="off" dir="ltr" placeholder="sk-proj-…">
       </label>
-      <p class="muted">{{ _('الصق مفتاح OpenAI ثم اضغط حفظ. لا يُستخدم Gemini بعد الآن.') }}</p>
+      <p class="muted" id="aiKeyHint">{{ _('الصق مفتاح OpenAI (يبدأ بـ sk-) ثم احفظ.') }}</p>
       <div class="row">
-        <button type="button" id="saveKey" class="primary">{{ _('حفظ مفتاح ChatGPT') }}</button>
+        <button type="button" id="saveKey" class="primary">{{ _('حفظ المزود والمفتاح') }}</button>
       </div>
       <p id="keyStatus" class="muted"></p>
     </div>
@@ -116,7 +128,7 @@ async function reload() {
       </div>
       <div class="stack-tight" style="margin-top:1rem">
         <p class="muted">${T('متوسط')} ↓ ${(o.avg_download_mbps??0).toFixed?.(1) ?? '—'} • ↑ ${(o.avg_upload_mbps??0).toFixed?.(1) ?? '—'} • ${T('بنق')} ${(o.avg_ping_ms??0).toFixed?.(0) ?? '—'}</p>
-        <p class="muted">ChatGPT: ${(o.openai_configured??o.gemini_configured)?T('مضبوط'):T('غير مضبوط')} • Speed: ${o.speed_enabled?T('مفعّل'):T('متوقف')}</p>
+        <p class="muted">${T('المزود')}: ${o.ai_provider==='gemini'?'Gemini':'ChatGPT'} • ${T('الذكاء')}: ${(o.openai_configured||o.gemini_configured||o.ai_configured)?T('مضبوط'):T('غير مضبوط')} • Speed: ${o.speed_enabled?T('مفعّل'):T('متوقف')}</p>
         <p class="muted">Origin: ${o.public_origin||'—'}</p>
         <p class="muted">${T('قاعدة البيانات:')} ${o.db_path||'—'} • ${o.db_persistent?T('تخزين دائم ✓'):T('تخزين مؤقت ✗')}</p>
         ${o.persistence_hint?`<div class="alert" role="alert">${o.persistence_hint}</div>`:''}
@@ -134,10 +146,16 @@ async function reload() {
         <div><strong>${x.phone}</strong><br><span class="muted">↓ ${(x.download_mbps||0).toFixed(1)} • ↑ ${(x.upload_mbps||0).toFixed(1)} • ${(x.ping_ms||0).toFixed(0)} ms • ${x.connection_type}</span></div>
         <button type="button" data-del-m="${x.id}" class="danger">${T('حذف')}</button>
       </div>`).join('') || `<p class="muted">${T('لا قياسات')}</p>`;
-    const keyMasked = s.openai_api_key_masked || s.gemini_api_key_masked;
+    const provider = (s.ai_provider === 'gemini') ? 'gemini' : 'openai';
+    document.getElementById(provider === 'gemini' ? 'providerGemini' : 'providerOpenai').checked = true;
+    syncAiProviderUi(provider);
+    const keyMasked = provider === 'gemini'
+      ? (s.gemini_api_key_masked || '')
+      : (s.openai_api_key_masked || '');
+    const modelNote = provider === 'openai' && s.openai_model ? (' • ' + s.openai_model) : '';
     document.getElementById('keyStatus').textContent = keyMasked
-      ? (T('المفتاح الحالي: ') + keyMasked + (s.openai_model ? ' • ' + s.openai_model : ''))
-      : T('لا يوجد مفتاح محفوظ');
+      ? (T('المزود الحالي') + ': ' + (provider === 'gemini' ? 'Gemini' : 'ChatGPT') + ' • ' + T('المفتاح الحالي: ') + keyMasked + modelNote)
+      : (T('المزود الحالي') + ': ' + (provider === 'gemini' ? 'Gemini' : 'ChatGPT') + ' • ' + T('لا يوجد مفتاح محفوظ'));
     const g = s.green_api || {};
     document.getElementById('greenEnabled').checked = !!g.enabled;
     document.getElementById('greenUrl').value = g.api_url || 'https://api.greenapi.com';
@@ -156,21 +174,49 @@ async function reload() {
     });
   } catch (e) { show(e.message); }
 }
+function selectedAiProvider() {
+  return document.getElementById('providerGemini').checked ? 'gemini' : 'openai';
+}
+function syncAiProviderUi(provider) {
+  const p = provider || selectedAiProvider();
+  const label = document.getElementById('aiKeyLabelText');
+  const input = document.getElementById('aiKey');
+  const hint = document.getElementById('aiKeyHint');
+  if (p === 'gemini') {
+    label.textContent = T('مفتاح Gemini');
+    input.placeholder = 'AIza…';
+    hint.textContent = T('الصق مفتاح Gemini ثم احفظ.');
+  } else {
+    label.textContent = T('مفتاح ChatGPT / OpenAI');
+    input.placeholder = 'sk-proj-…';
+    hint.textContent = T('الصق مفتاح OpenAI (يبدأ بـ sk-) ثم احفظ.');
+  }
+}
+document.querySelectorAll('input[name="aiProvider"]').forEach(el => {
+  el.onchange = () => syncAiProviderUi();
+});
 document.getElementById('saveKey').onclick = async () => {
   const btn = document.getElementById('saveKey');
-  const key = document.getElementById('openai').value.trim();
-  if (!key) { show(T('الصق مفتاح OpenAI ثم احفظ')); return; }
+  const provider = selectedAiProvider();
+  const key = document.getElementById('aiKey').value.trim();
+  if (!key) {
+    show(provider === 'gemini' ? T('الصق مفتاح Gemini ثم احفظ') : T('الصق مفتاح OpenAI ثم احفظ'));
+    return;
+  }
   if (btn.disabled) return;
   btn.disabled = true;
   try {
+    const body = { ai_provider: provider };
+    if (provider === 'gemini') body.gemini_api_key = key;
+    else body.openai_api_key = key;
     await api('/api/admin/settings', {
       method: 'PUT',
-      body: JSON.stringify({openai_api_key: key})
+      body: JSON.stringify(body)
     });
-    document.getElementById('openai').value = '';
+    document.getElementById('aiKey').value = '';
     await reload();
     show('');
-    alert(T('تم حفظ مفتاح OpenAI'));
+    alert(provider === 'gemini' ? T('تم حفظ مزود Gemini والمفتاح') : T('تم حفظ مزود ChatGPT والمفتاح'));
   } catch(e){ show(e.message); }
   finally { btn.disabled = false; }
 };
@@ -218,6 +264,7 @@ document.getElementById('runAnalyze').onclick = async () => {
     btn.disabled = false;
   }
 };
+syncAiProviderUi('openai');
 reload();
 </script>
 {% endblock %}
