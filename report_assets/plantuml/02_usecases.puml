@@ -1,0 +1,55 @@
+@startuml SmartCare_UseCases
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Times New Roman
+skinparam defaultFontSize 13
+skinparam actorStyle awesome
+skinparam usecase {
+  BackgroundColor #F5F0FF
+  BorderColor #4F008C
+}
+skinparam packageBorderColor #4F008C
+skinparam ArrowColor #334155
+title SmartCare AI — Use Case Diagram
+
+left to right direction
+
+actor "Citizen" as Citizen
+actor "Admin" as Admin
+actor "System" as System
+
+rectangle "SmartCare AI" {
+  usecase "UC01 Register / Login / Logout" as UC01
+  usecase "UC02 Switch Language AR/EN" as UC02
+  usecase "UC03 Run Speed Test" as UC03
+  usecase "UC04 Save Measurement" as UC04
+  usecase "UC05 View My Network Status" as UC05
+  usecase "UC06 View Coverage Heatmap" as UC06
+  usecase "UC07 View Help" as UC07
+  usecase "UC08 Outage Radar" as UC08
+  usecase "UC09 Digital Twin Simulate" as UC09
+  usecase "UC10 Admin Settings / Users" as UC10
+  usecase "UC11 Aggregate Cells\nand Enforce Privacy" as UC11
+}
+
+Citizen --> UC01
+Citizen --> UC02
+Citizen --> UC03
+Citizen --> UC04
+Citizen --> UC05
+Citizen --> UC06
+Citizen --> UC07
+
+Admin --> UC01
+Admin --> UC06
+Admin --> UC08
+Admin --> UC09
+Admin --> UC10
+
+UC03 ..> UC04 : «include»
+UC04 ..> UC11 : «include»
+UC06 ..> UC11 : «include»
+System --> UC11
+
+@enduml

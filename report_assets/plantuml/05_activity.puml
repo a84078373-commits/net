@@ -1,0 +1,35 @@
+@startuml SmartCare_Heatmap_Workflow
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Times New Roman
+skinparam defaultFontSize 13
+skinparam ActivityBorderColor #4F008C
+skinparam ActivityBackgroundColor #F5F0FF
+skinparam ActivityDiamondBackgroundColor #FEF3C7
+skinparam ActivityDiamondBorderColor #C2410C
+skinparam ArrowColor #334155
+title SmartCare AI — Heatmap Aggregation and Privacy Workflow
+
+start
+:User saves authenticated\nnetwork measurement;
+:Round location to 0.01° cell\n(cell_y, cell_x);
+:Store row in\nnetwork_measurements;
+
+:Heatmap / statistics request;
+:Aggregate cells server-side\n(count, median/mean, freshness);
+
+if (Accounts >= 3\nand samples >= 5?) then (yes)
+  if (Data age <= ~72h?) then (fresh)
+    :Publish colored cell polygon\nby selected metric class;
+  else (stale)
+    :Show grey / stale cell;
+  endif
+else (no)
+  :Suppress precise public stats\nor keep cell unpublished;
+endif
+
+:Return aggregated GeoJSON /\nmap layer to browser;
+stop
+
+@enduml

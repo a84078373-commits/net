@@ -1,0 +1,126 @@
+@startuml SmartCare_ERD
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Times New Roman
+skinparam defaultFontSize 12
+skinparam linetype ortho
+skinparam class {
+  BackgroundColor #F8FAFC
+  BorderColor #4F008C
+  HeaderBackgroundColor #4F008C
+  HeaderFontColor #FFFFFF
+}
+skinparam ArrowColor #4F008C
+title SmartCare AI — Database Entity Relationship Diagram
+
+entity "users" as users {
+  * **id** : TEXT <<PK>>
+  --
+  * phone : TEXT <<UNIQUE>>
+  * name : TEXT
+  * salt : TEXT
+  * password_hash : TEXT
+  * hash_iterations : INTEGER
+  * is_admin : INTEGER
+  * created_at : REAL
+}
+
+entity "auth_sessions" as sessions {
+  * **token_hash** : TEXT <<PK>>
+  --
+  * user_id : TEXT <<FK>>
+  * expires : REAL
+}
+
+entity "network_measurements" as meas {
+  * **id** : TEXT <<PK>>
+  --
+  * user_id : TEXT <<FK>>
+  * download_mbps : REAL
+  * upload_mbps : REAL
+  * ping_ms : REAL
+  jitter_ms : REAL
+  packet_loss_percent : REAL
+  * connection_type : TEXT
+  cell_y : INTEGER
+  cell_x : INTEGER
+  location_accuracy_m : REAL
+  * measurement_time : REAL
+  * session_id : TEXT <<UNIQUE>>
+  * hour_bucket : INTEGER
+  --
+  UNIQUE(user_id, cell_y, cell_x, hour_bucket)
+}
+
+entity "service_complaints" as comp {
+  * **id** : TEXT <<PK>>
+  --
+  * user_id : TEXT <<FK>>
+  cell_y : INTEGER
+  cell_x : INTEGER
+  * category : TEXT
+  * severity : INTEGER
+  note : TEXT
+  * created_at : REAL
+}
+
+entity "alert_subscriptions" as alerts {
+  * **id** : TEXT <<PK>>
+  --
+  * user_id : TEXT <<FK>>
+  * cell_y : INTEGER
+  * cell_x : INTEGER
+  * channel : TEXT
+  * active : INTEGER
+  * created_at : REAL
+  --
+  UNIQUE(user_id, cell_y, cell_x, channel)
+}
+
+entity "whatsapp_otps" as otps {
+  * **id** : TEXT <<PK>>
+  --
+  * phone : TEXT
+  * purpose : TEXT
+  * code_hash : TEXT
+  * expires_at : REAL
+  attempts : INTEGER
+  created_at : REAL
+  consumed_at : REAL
+  ip : TEXT
+}
+
+entity "app_settings" as settings {
+  * **key** : TEXT <<PK>>
+  --
+  * value : TEXT
+  * updated_at : REAL
+}
+
+' Formal FK relationships (ON DELETE CASCADE)
+users ||--o{ sessions : "user_id FK"
+users ||--o{ meas : "user_id FK"
+users ||--o{ comp : "user_id FK"
+users ||--o{ alerts : "user_id FK"
+
+' Logical link only: OTP rows match users.phone when account exists,
+' but schema has NO user_id FK (OTP may exist before registration).
+users ||..o{ otps : "phone match\n(no FK)"
+
+note right of settings
+  **Global config store**
+  No foreign key to users.
+  Holds runtime keys
+  (e.g. Gemini / WhatsApp
+  settings) for the whole app.
+end note
+
+note bottom of otps
+  Temporary verification codes.
+  Linked by **phone** value only,
+  not by users.id, so a code can
+  be issued before the user row exists.
+end note
+
+@enduml

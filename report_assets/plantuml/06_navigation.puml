@@ -1,0 +1,41 @@
+@startuml SmartCare_Navigation
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Times New Roman
+skinparam defaultFontSize 13
+skinparam rectangle {
+  BackgroundColor #F5F0FF
+  BorderColor #4F008C
+}
+skinparam ArrowColor #4F008C
+title SmartCare AI — Navigation Map
+
+rectangle "**Home /**\nhome.html\nDashboard KPIs" as Home #EDE9FE
+
+rectangle "**/login**\nlogin.html\nAuth / Register" as Login #DBEAFE
+rectangle "**/status**\nstatus.html\nSpeed + AI" as Status #DBEAFE
+rectangle "**/map**\nmap.html\nHeatmap" as Map #DCFCE7
+rectangle "**/help**\nhelp.html\nGuidance" as Help #DBEAFE
+
+rectangle "**/radar**\nradar.html\nAdmin only" as Radar #FEF3C7
+rectangle "**/twin**\ntwin.html\nAdmin only" as Twin #FEF3C7
+rectangle "**/admin**\nadmin.html\nSettings" as Admin #FEF3C7
+
+Home --> Login
+Home --> Status
+Home --> Map
+Home --> Help
+Home --> Radar
+Home --> Twin
+Home --> Admin
+
+Status --> Map : view my layer
+Radar --> Map : full map
+Admin -[hidden]-> Twin
+note bottom of Radar
+  Non-admin users receive
+  admin_denied.html (403)
+end note
+
+@enduml

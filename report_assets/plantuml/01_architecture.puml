@@ -1,0 +1,53 @@
+@startuml SmartCare_Architecture
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Times New Roman
+skinparam defaultFontSize 13
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam ArrowColor #4F008C
+skinparam BorderColor #4F008C
+skinparam ComponentBorderColor #4F008C
+skinparam PackageBorderColor #4F008C
+skinparam ComponentBackgroundColor #F5F0FF
+skinparam PackageBackgroundColor #FFFFFF
+skinparam NoteBackgroundColor #FFF8E7
+skinparam NoteBorderColor #C9A227
+title SmartCare AI — System Architecture
+
+actor "Citizen / Admin\nBrowser" as User
+
+package "SmartCare Web Tier" {
+  [Jinja Templates\nHTML / CSS / JS\nLeaflet · Chart.js] as UI
+  [Flask App\nflask_app.py\nPages + JSON API] as Flask
+  [i18n.py\nAR / EN] as I18N
+  [core.py\nSettings · Cells\nQuality rules] as Core
+  [green_api.py\nWhatsApp OTP] as WA
+  [twin.py\nDigital Twin] as Twin
+}
+
+database "SQLite\nusers · sessions\nmeasurements\ncomplaints · alerts\nsettings" as DB
+
+cloud "Optional Services" {
+  [Gemini AI\nAssist analysis] as AI
+  [WhatsApp\nGreen API] as WACloud
+}
+
+User --> UI : HTTPS / HTTP
+UI --> Flask : forms / fetch
+Flask --> I18N
+Flask --> Core
+Flask --> Twin
+Flask --> WA
+Flask --> DB
+Flask --> AI
+WA --> WACloud
+
+note right of Core
+  quality.json thresholds
+  cell rounding 0.01°
+  privacy aggregation
+end note
+
+@enduml

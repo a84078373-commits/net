@@ -1,0 +1,43 @@
+@startuml SmartCare_Speed_Sequence
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Times New Roman
+skinparam defaultFontSize 12
+skinparam sequenceArrowThickness 1.5
+skinparam ParticipantBorderColor #4F008C
+skinparam ParticipantBackgroundColor #F5F0FF
+skinparam LifeLineBorderColor #94A3B8
+skinparam ArrowColor #334155
+title SmartCare AI — Speed Test and Save Measurement Sequence
+
+actor User
+participant "Browser\n/status" as UI
+participant "Flask API\nflask_app.py" as API
+database "SQLite" as DB
+
+User -> UI : Open status page\nand start speed test
+UI -> API : POST /api/speed/sessions
+API --> UI : test session token
+
+loop Ping samples
+  UI -> API : GET /api/speed/ping
+  API --> UI : timing sample
+end
+
+par Download streams
+  UI -> API : GET /api/speed/download
+  API --> UI : binary chunks
+else Upload streams
+  UI -> API : POST /api/speed/upload
+  API --> UI : accepted bytes
+end
+
+UI -> API : POST /api/network-tests\n(metrics + coarse location)
+API -> API : Validate sizes,\nduration, session
+API -> DB : INSERT network_measurements\n(cell_y, cell_x rounded)
+DB --> API : ok
+API --> UI : saved measurement
+UI --> User : Show result +\nlink to heatmap
+
+@enduml
