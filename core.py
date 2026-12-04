@@ -70,16 +70,33 @@ def classify(value, metric):
 
 
 def load_settings(**overrides) -> Settings:
+    # Prefer explicit env; on Render use RENDER_EXTERNAL_URL so speed test works
+    # without manually setting SMARTCARE_PUBLIC_ORIGIN in the dashboard.
+    public_origin = (os.getenv('SMARTCARE_PUBLIC_ORIGIN') or '').strip().rstrip('/')
+    if not public_origin:
+        public_origin = (os.getenv('RENDER_EXTERNAL_URL') or '').strip().rstrip('/')
+
+    speed_flag = os.getenv('SMARTCARE_SPEED_ENABLED')
+    if speed_flag is None or speed_flag == '':
+        # Auto-enable when a public HTTPS origin is known (e.g. Render).
+        speed_enabled = public_origin.startswith('https://')
+    else:
+        speed_enabled = speed_flag == '1'
+
+    default_cors = 'http://localhost:8080,http://127.0.0.1:8080'
+    if public_origin:
+        default_cors = f'{default_cors},{public_origin}'
+    cors_origins = tuple(
+        part.strip()
+        for part in os.getenv('SMARTCARE_CORS', default_cors).split(',')
+        if part.strip()
+    )
+
     base = Settings(
         db=os.getenv('SMARTCARE_DB', Settings.db),
-        public_origin=os.getenv('SMARTCARE_PUBLIC_ORIGIN', ''),
-        speed_enabled=os.getenv('SMARTCARE_SPEED_ENABLED') == '1',
-        cors_origins=tuple(
-            os.getenv(
-                'SMARTCARE_CORS',
-                'http://localhost:8080,http://127.0.0.1:8080',
-            ).split(',')
-        ),
+        public_origin=public_origin,
+        speed_enabled=speed_enabled,
+        cors_origins=cors_origins,
         secret_key=os.getenv('SMARTCARE_SECRET', Settings.secret_key),
         carto_api_key=(os.getenv('SMARTCARE_CARTO_API_KEY') or '').strip(),
     )
