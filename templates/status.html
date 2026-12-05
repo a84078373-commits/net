@@ -280,42 +280,114 @@ const VERDICT_UI = {
   unclear: { label: T('غير محسوم'), cls: 'flat' },
 };
 
+function geoErrorCode(err) {
+  const code = err && err.code;
+  return code === 1 ? 'denied' : code === 3 ? 'timeout' : 'unavailable';
+}
+
+function readGeoPosition(pos) {
+  return {
+    lat: pos.coords.latitude,
+    lon: pos.coords.longitude,
+    latitude: pos.coords.latitude,
+    longitude: pos.coords.longitude,
+    accuracy: pos.coords.accuracy || 9999,
+  };
+}
+
+/** High-accuracy GPS: prefer a fresh fix, then refine with watchPosition until sharp enough. */
 function getPosition(opts) {
+  const detailed = !!(opts && opts.detailed);
+  const targetAcc = (opts && opts.targetAccuracy) || 60;
+  const maxWaitMs = (opts && opts.maxWaitMs) || 25000;
   return new Promise((resolve) => {
     if (!navigator.geolocation) {
-      return resolve(opts && opts.detailed ? { error: 'unsupported' } : null);
+      return resolve(detailed ? { error: 'unsupported' } : null);
     }
+    let best = null;
+    let watchId = null;
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      if (watchId != null) {
+        try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
+      }
+      resolve(value);
+    };
+    const consider = (pos) => {
+      const cur = readGeoPosition(pos);
+      if (!best || cur.accuracy < best.accuracy) best = cur;
+      if (best.accuracy <= targetAcc) finish(best);
+    };
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        if (opts && opts.detailed) {
-          resolve({
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracy: pos.coords.accuracy || 50,
-          });
-        } else {
-          resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-        }
+        consider(pos);
+        if (done) return;
+        watchId = navigator.geolocation.watchPosition(
+          (p) => consider(p),
+          () => { if (best) finish(best); },
+          { enableHighAccuracy: true, maximumAge: 0, timeout: maxWaitMs }
+        );
+        setTimeout(() => {
+          if (best) finish(best);
+          else finish(detailed ? { error: 'timeout' } : null);
+        }, maxWaitMs);
       },
       (err) => {
-        if (opts && opts.detailed) {
-          const code = err && err.code;
-          resolve({ error: code === 1 ? 'denied' : code === 3 ? 'timeout' : 'unavailable' });
-        } else {
-          resolve(null);
-        }
+        if (best) return finish(best);
+        finish(detailed ? { error: geoErrorCode(err) } : null);
       },
-      { enableHighAccuracy: true, timeout: opts && opts.detailed ? 20000 : 18000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: Math.min(20000, maxWaitMs), maximumAge: 0 }
     );
   });
 }
 
+async function reverseGeocode(lat, lon) {
+  try {
+    const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' +
+      encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon) +
+      '&zoom=16&addressdetails=1&accept-language=' + encodeURIComponent(window.LANG || 'ar');
+    const res = await fetch(url, {
+      headers: { 'Accept': 'application/json' },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const a = data.address || {};
+    const parts = [
+      a.neighbourhood || a.suburb || a.quarter || a.residential || a.village,
+      a.city_district || a.district || a.town || a.city || a.municipality,
+      a.state || a.region,
+      a.country,
+    ].filter(Boolean);
+    const uniq = [];
+    parts.forEach((p) => { if (!uniq.includes(p)) uniq.push(p); });
+    return uniq.slice(0, 3).join('، ') || data.display_name || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function runStatus(coords) {
   const line = document.getElementById('statusLine');
-  line.textContent = T('جاري التحليل…');
-  let url = '/api/my-network-status';
-  if (coords) url += '?lat=' + encodeURIComponent(coords.lat) + '&lon=' + encodeURIComponent(coords.lon);
-  const res = await fetch(url, { headers });
+  if (!coords || typeof coords.lat !== 'number' || typeof coords.lon !== 'number') {
+    throw new Error(T('يلزم تحديد موقعك بدقة عبر GPS قبل التشخيص؛ اسمح بالموقع وأعد المحاولة'));
+  }
+  if (coords.accuracy != null && coords.accuracy > 1500) {
+    throw new Error(T('دقة الموقع ضعيفة جدًا (~{meters} م). فعّل GPS في مكان مفتوح ثم أعد الفحص.', {
+      meters: Math.round(coords.accuracy),
+    }));
+  }
+  line.textContent = T('تأكيد اسم الموقع…');
+  const place = coords.place || await reverseGeocode(coords.lat, coords.lon);
+  if (place) coords.place = place;
+  line.textContent = T('جاري التحليل…') +
+    (coords.accuracy != null ? ' · ±' + Math.round(coords.accuracy) + ' m' : '');
+  let url = '/api/my-network-status?lat=' + encodeURIComponent(coords.lat) +
+    '&lon=' + encodeURIComponent(coords.lon);
+  if (coords.accuracy != null) url += '&accuracy=' + encodeURIComponent(coords.accuracy);
+  if (coords.place) url += '&place=' + encodeURIComponent(coords.place);
+  const res = await fetch(url, { headers, credentials: 'same-origin' });
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || T('تعذر الفحص'));
   lastStatus = data;
@@ -329,8 +401,16 @@ async function runStatus(coords) {
   document.getElementById('verdictDetail').textContent = data.detail || '';
   const loc = data.location || {};
   const area = data.area || {};
+  const placeLabel = loc.place || loc.sector || '—';
+  const accTxt = loc.accuracy_m != null ? ('±' + Math.round(loc.accuracy_m) + ' m') : '—';
+  const coordTxt = (loc.lat != null && loc.lon != null)
+    ? (Number(loc.lat).toFixed(5) + ', ' + Number(loc.lon).toFixed(5))
+    : '—';
   document.getElementById('statusMeta').innerHTML =
+    `<span>${T('الموقع')}: <b>${placeLabel}</b></span>` +
     `<span>${T('القطاع')}: <b>${loc.sector || '—'}</b></span>` +
+    `<span>${T('دقة GPS')}: <b>${accTxt}</b></span>` +
+    `<span>${T('الإحداثيات')}: <b dir="ltr">${coordTxt}</b></span>` +
     `<span>${T('خلية')}: <b>${loc.cell_id || '—'}</b></span>` +
     `<span>${T('عينات الحي')}: <b>${area.samples_7d ?? 0}</b></span>` +
     (area.avg_download_mbps != null ? `<span>↓ <b>${area.avg_download_mbps}</b> Mbps</span>` : '') +
@@ -415,7 +495,10 @@ async function analyzeStatusWithAi(data) {
       T('التقييم العام') + ': ' + ui.label + '\n' +
       (data.headline || '') + '\n' +
       (data.detail || '') + '\n' +
+      T('الموقع') + ': ' + (loc.place || loc.sector || '—') + '\n' +
       T('القطاع') + ': ' + (loc.sector || '—') + '\n' +
+      (loc.lat != null ? (T('الإحداثيات') + ': ' + loc.lat + ', ' + loc.lon + '\n') : '') +
+      (loc.accuracy_m != null ? (T('دقة GPS') + ': ±' + Math.round(loc.accuracy_m) + ' m\n') : '') +
       T('خلية') + ': ' + (loc.cell_id || '—') + '\n' +
       T('عينات الحي') + ': ' + (area.samples_7d ?? 0) + '\n' +
       (area.avg_download_mbps != null ? (T('تحميل Mbps') + ': ' + area.avg_download_mbps + '\n') : '') +
@@ -457,9 +540,21 @@ async function analyzeStatusWithAi(data) {
 document.getElementById('btnCheckStatus').onclick = async () => {
   const btn = document.getElementById('btnCheckStatus');
   btn.disabled = true;
-  document.getElementById('statusLine').textContent = T('تحديد الموقع…');
+  document.getElementById('statusLine').textContent = T('تحديد موقع دقيق عبر GPS…');
   try {
-    const coords = await getPosition();
+    const coords = await getPosition({ targetAccuracy: 50, maxWaitMs: 28000 });
+    if (!coords || coords.error) {
+      const err = coords && coords.error;
+      throw new Error(
+        err === 'denied'
+          ? T('المتصفح رفض إذن الموقع. من أيقونة القفل بجانب الرابط اسمح بالموقع ثم أعد الفحص.')
+          : err === 'timeout'
+            ? T('انتهت مهلة تحديد الموقع. تأكد من تفعيل GPS/الموقع وأعد الفحص.')
+            : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.')
+      );
+    }
+    document.getElementById('statusLine').textContent =
+      T('تم تحديد الموقع') + ' (~' + Math.round(coords.accuracy) + ' m)';
     await runStatus(coords);
     document.getElementById('statusLine').textContent = T('تم التحليل') + ' • ' + T('جارٍ التحليل الذكي…');
     await analyzeStatusWithAi(lastStatus);
@@ -562,7 +657,7 @@ document.getElementById('runSpeed').onclick = async () => {
     let loc = null;
     if (wantShare) {
       status.textContent = T('تحديد الموقع للخريطة…');
-      loc = await getPosition({ detailed: true });
+      loc = await getPosition({ detailed: true, targetAccuracy: 50, maxWaitMs: 28000 });
       if (!locOk(loc)) {
         const why = (loc && loc.error) || 'unavailable';
         const tip = why === 'denied'

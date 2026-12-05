@@ -61,13 +61,13 @@ from backend.green_api import (
     send_whatsapp_text,
     set_incoming_webhook,
 )
+from backend.places import describe_location
 from backend.twin import (
     build_planning_towers,
     cells_from_measurements,
     compare_tower_sets,
     enrich_cells,
     ensure_grid_cells,
-    sector_label,
     simulate_scenario,
 )
 from backend.i18n import (
@@ -2121,10 +2121,36 @@ def create_app(settings: Settings | None = None) -> Flask:
         )
         return jsonify(_pack_twin_result(base, result, scenario=scenario))
 
-    def diagnose_my_network(lat: float, lon: float, user=None):
+    def diagnose_my_network(
+        lat: float,
+        lon: float,
+        user=None,
+        *,
+        accuracy_m: float | None = None,
+        place_hint: str | None = None,
+    ):
         y, x = cell_for(lat, lon)
         cid = cell_id(y, x)
         bounds = cell_bounds(y, x)
+        loc_info = describe_location(
+            lat, lon, accuracy_m=accuracy_m, place_hint=place_hint
+        )
+        sector_raw = loc_info.get('sector') or ''
+        if sector_raw.endswith(' (قريب)'):
+            base = sector_raw[: -len(' (قريب)')]
+            loc_info['sector'] = tr(base) + (
+                ' (nearby)' if current_lang() == 'en' else ' (قريب)'
+            )
+        else:
+            loc_info['sector'] = tr(sector_raw)
+        if place_hint:
+            loc_info['place'] = place_hint
+        elif loc_info.get('district'):
+            loc_info['place'] = tr(loc_info['district'])
+        else:
+            loc_info['place'] = loc_info['sector']
+        if loc_info.get('district'):
+            loc_info['district'] = tr(loc_info['district'])
         radar = build_outage_radar(
             [bounds[0] - 0.02, bounds[1] - 0.02, bounds[2] + 0.02, bounds[3] + 0.02]
         )
@@ -2270,11 +2296,9 @@ def create_app(settings: Settings | None = None) -> Flask:
         return {
             'generated_at': now,
             'location': {
-                'lat': lat,
-                'lon': lon,
+                **loc_info,
                 'cell_id': cid,
                 'bounds': bounds,
-                'sector': tr(sector_label(lat, lon)),
             },
             'verdict': verdict,
             'headline': headline,
@@ -2313,6 +2337,8 @@ def create_app(settings: Settings | None = None) -> Flask:
     def my_network_status():
         user = current_user(required=False)
         lat = lon = None
+        accuracy_m = None
+        place_hint = (request.args.get('place') or '').strip()[:120] or None
         if request.args.get('lat') is not None and request.args.get('lon') is not None:
             try:
                 lat = float(request.args.get('lat'))
@@ -2321,10 +2347,18 @@ def create_app(settings: Settings | None = None) -> Flask:
                 raise _ApiError(422, 'حقول غير صالحة؛ تحقق من القياسات والإحداثيات والقيم المطلوبة')
             if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                 raise _ApiError(422, 'حقول غير صالحة؛ تحقق من القياسات والإحداثيات والقيم المطلوبة')
+            if request.args.get('accuracy') is not None:
+                try:
+                    accuracy_m = float(request.args.get('accuracy'))
+                except (TypeError, ValueError):
+                    accuracy_m = None
+                if accuracy_m is not None and not (0 < accuracy_m <= 50000):
+                    accuracy_m = None
         elif user:
+            # Last shared measurement only — never invent Hail center.
             with database.connect() as db:
                 row = db.execute(
-                    '''SELECT cell_y,cell_x FROM network_measurements
+                    '''SELECT cell_y,cell_x,location_accuracy_m FROM network_measurements
                        WHERE user_id=? AND cell_y IS NOT NULL
                        ORDER BY measurement_time DESC LIMIT 1''',
                     (user['id'],),
@@ -2333,12 +2367,28 @@ def create_app(settings: Settings | None = None) -> Flask:
                 b = cell_bounds(row['cell_y'], row['cell_x'])
                 lat = (b[1] + b[3]) / 2
                 lon = (b[0] + b[2]) / 2
+                if row['location_accuracy_m'] is not None:
+                    accuracy_m = float(row['location_accuracy_m'])
         if lat is None:
-            # Fallback: Hail center so the page still answers.
-            west, south, east, north = QUALITY['bounds']
-            lat = (south + north) / 2
-            lon = (west + east) / 2
-        return jsonify(diagnose_my_network(lat, lon, user))
+            raise _ApiError(
+                422,
+                'يلزم تحديد موقعك بدقة عبر GPS قبل التشخيص؛ اسمح بالموقع وأعد المحاولة',
+            )
+        if accuracy_m is not None and accuracy_m > 1500:
+            raise _ApiError(
+                422,
+                'دقة الموقع ضعيفة جدًا (~{meters} م). فعّل GPS في مكان مفتوح ثم أعد الفحص.',
+                meters=int(round(accuracy_m)),
+            )
+        return jsonify(
+            diagnose_my_network(
+                lat,
+                lon,
+                user,
+                accuracy_m=accuracy_m,
+                place_hint=place_hint,
+            )
+        )
 
     @app.post('/api/alert-subscriptions')
     def subscribe_alert():

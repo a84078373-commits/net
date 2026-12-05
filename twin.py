@@ -21,21 +21,10 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def sector_label(lat: float, lon: float) -> str:
-    """Coarse Arabic sector name from position inside Hail bounds."""
-    west, south, east, north = QUALITY['bounds']
-    if not (south <= lat <= north and west <= lon <= east):
-        return 'خارج حدود حائل'
-    v = (lat - south) / max(north - south, 1e-9)
-    h = (lon - west) / max(east - west, 1e-9)
-    ns = 'شمال' if v >= 0.66 else 'وسط' if v >= 0.33 else 'جنوب'
-    ew = 'شرق' if h >= 0.66 else 'وسط' if h >= 0.33 else 'غرب'
-    if ns == 'وسط' and ew == 'وسط':
-        return 'وسط حائل'
-    if ns == 'وسط':
-        return f'{ew} حائل'
-    if ew == 'وسط':
-        return f'{ns} حائل'
-    return f'{ns} {ew} حائل'
+    """Neighborhood-aware label (delegates to places.sector_label_precise)."""
+    from backend.places import sector_label_precise
+
+    return sector_label_precise(lat, lon)
 
 
 def build_planning_towers(measurement_cells: list[dict] | None = None) -> list[dict]:
