@@ -16,6 +16,17 @@ ROOT = Path(__file__).parent
 QUALITY = json.loads((ROOT / 'quality.json').read_text(encoding='utf-8'))
 MIB = 1024 * 1024
 
+# Admin-saved runtime secrets that must survive redeploys when a persistent disk exists.
+RUNTIME_SECRET_KEYS = (
+    'ai_provider',
+    'openai_api_key',
+    'gemini_api_key',
+    'green_api_enabled',
+    'green_api_url',
+    'green_api_id_instance',
+    'green_api_token_instance',
+)
+
 
 def default_openai_api_key() -> str:
     """Env wins; admin DB override is applied by callers. Empty means unset."""
@@ -69,6 +80,78 @@ def classify(value, metric):
     return 'very_poor' if value < a else 'poor' if value < b else 'moderate' if value < c else 'good'
 
 
+def _dir_writable(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        probe = path / '.smartcare_write_probe'
+        probe.write_text('ok', encoding='utf-8')
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def resolve_db_path() -> str:
+    """Prefer a persistent Render disk so admin keys survive GitHub redeploys."""
+    explicit = (os.getenv('SMARTCARE_DB') or '').strip()
+    if explicit:
+        return explicit
+    # Render persistent disk mount (Starter+). Keep secrets/settings across deploys.
+    for candidate in (Path('/var/data'), Path('/data')):
+        if candidate.exists() and _dir_writable(candidate):
+            return str(candidate / 'smartcare.sqlite3')
+    # On Render without an explicit mount, still target /var/data so attaching a
+    # disk later keeps the same path (and vault) without code changes.
+    if (os.getenv('RENDER') or os.getenv('RENDER_SERVICE_ID') or '').strip():
+        render_data = Path('/var/data')
+        if _dir_writable(render_data):
+            return str(render_data / 'smartcare.sqlite3')
+    return str(ROOT / 'data' / 'smartcare.sqlite3')
+
+
+def runtime_secrets_path(db_path: str | Path) -> Path:
+    """JSON vault stored next to the DB (same persistent volume when available)."""
+    return Path(db_path).resolve().with_name('smartcare_runtime_secrets.json')
+
+
+def load_runtime_secrets(db_path: str | Path) -> dict[str, str]:
+    path = runtime_secrets_path(db_path)
+    try:
+        raw = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, TypeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key in RUNTIME_SECRET_KEYS:
+        val = raw.get(key)
+        if isinstance(val, str):
+            out[key] = val
+    return out
+
+
+def save_runtime_secrets(db_path: str | Path, values: dict[str, str]) -> bool:
+    """Atomically persist admin secrets beside the DB. Returns True on success."""
+    path = runtime_secrets_path(db_path)
+    current = load_runtime_secrets(db_path)
+    for key, value in values.items():
+        if key in RUNTIME_SECRET_KEYS and isinstance(value, str):
+            current[key] = value
+    payload = {k: current.get(k, '') for k in RUNTIME_SECRET_KEYS}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+        with suppress(OSError):
+            os.chmod(tmp, 0o600)
+        tmp.replace(path)
+        with suppress(OSError):
+            os.chmod(path, 0o600)
+        return True
+    except OSError:
+        return False
+
+
 def load_settings(**overrides) -> Settings:
     # Prefer explicit env; on Render use RENDER_EXTERNAL_URL so speed test works
     # without manually setting SMARTCARE_PUBLIC_ORIGIN in the dashboard.
@@ -93,7 +176,7 @@ def load_settings(**overrides) -> Settings:
     )
 
     base = Settings(
-        db=os.getenv('SMARTCARE_DB', Settings.db),
+        db=resolve_db_path(),
         public_origin=public_origin,
         speed_enabled=speed_enabled,
         cors_origins=cors_origins,
@@ -261,6 +344,49 @@ class Database:
                     'ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at',
                     ('openai_api_key', default_key, time.time()),
                 )
+
+    def restore_runtime_secrets(self) -> list[str]:
+        """Reload admin AI/WhatsApp settings from the durable vault after redeploy.
+
+        The vault is the source of truth across GitHub/Render deploys. Fresh SQLite
+        files are empty after redeploy, so we re-apply vault values every boot when
+        present. Live admin saves update both DB and vault together.
+        """
+        vault = load_runtime_secrets(self.path)
+        if not vault:
+            return []
+        restored: list[str] = []
+        with self.connect() as db:
+            for key in RUNTIME_SECRET_KEYS:
+                if key not in vault:
+                    continue
+                value = vault.get(key)
+                if not isinstance(value, str):
+                    continue
+                row = db.execute(
+                    'SELECT value FROM app_settings WHERE key=?', (key,)
+                ).fetchone()
+                current = (row['value'] if row else None)
+                if current == value:
+                    continue
+                db.execute(
+                    'INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) '
+                    'ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at',
+                    (key, value, time.time()),
+                )
+                restored.append(key)
+        return restored
+
+    def export_runtime_secrets(self) -> dict[str, str]:
+        """Snapshot current secret settings for the durable vault."""
+        out: dict[str, str] = {}
+        with self.connect() as db:
+            for key in RUNTIME_SECRET_KEYS:
+                row = db.execute(
+                    'SELECT value FROM app_settings WHERE key=?', (key,)
+                ).fetchone()
+                out[key] = ((row['value'] if row else '') or '')
+        return out
 
     def persistence_ok(self) -> bool:
         """True when DB path looks like a mounted persistent volume."""

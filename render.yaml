@@ -1,0 +1,19 @@
+# Render Blueprint: keeps ChatGPT / Gemini / WhatsApp admin settings across deploys.
+# Attach a persistent disk at /var/data (required so API keys are not wiped on each GitHub push).
+services:
+  - type: web
+    name: smartcare-backend
+    runtime: docker
+    plan: starter
+    healthCheckPath: /
+    envVars:
+      - key: SMARTCARE_DB
+        value: /var/data/smartcare.sqlite3
+      - key: SMARTCARE_SPEED_ENABLED
+        value: "1"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+    disk:
+      name: smartcare-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -375,6 +375,12 @@ EN: dict[str, str] = {
     'لا توجد بيانات منشورة كافية لهذه الخلية': 'Not enough published data for this cell',
     'حدود غير صالحة': 'Invalid limits',
     'قاعدة البيانات على تخزين مؤقت — ارفع الخدمة لخطة Starter مع قرص /var/data حتى لا تُمسح الحسابات عند كل نشر': 'The database is on temporary storage — upgrade the service to the Starter plan with a /var/data disk so accounts are not wiped on every deploy',
+    'المفاتيح محفوظة على قرص دائم — تبقى بعد رفع GitHub':
+        'Keys are stored on a persistent disk — they survive GitHub deploys',
+    'تم الحفظ، لكن التخزين غير دائم على Render — أضف قرص /var/data حتى لا تُمسح المفاتيح عند كل نشر':
+        'Saved, but storage is not persistent on Render — add a /var/data disk so keys are not wiped on each deploy',
+    'بعد الحفظ تبقى المفاتيح وبيانات واتساب على قرص الخادم الدائم، فلا تحتاج إدخالها بعد كل رفع على GitHub.':
+        'After saving, ChatGPT/Gemini keys and WhatsApp settings stay on the server persistent disk, so you do not re-enter them after every GitHub deploy.',
     'تعذر قراءة JSON في الطلب': 'Could not read the JSON in the request',
     'مفتاح Gemini غير صالح أو أطول من المسموح': 'The OpenAI key is invalid or too long',
     'مفتاح OpenAI غير صالح أو أطول من المسموح': 'The OpenAI key is invalid or too long',

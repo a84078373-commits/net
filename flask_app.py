@@ -39,6 +39,7 @@ from werkzeug.exceptions import HTTPException
 from backend.core import (
     MIB,
     QUALITY,
+    RUNTIME_SECRET_KEYS,
     Database,
     Settings,
     cell_bounds,
@@ -48,6 +49,7 @@ from backend.core import (
     default_openai_api_key,
     default_openai_model,
     load_settings,
+    save_runtime_secrets,
 )
 from backend.demo_seed import print_demo_credentials, seed_demo_hail
 from backend.countries import countries_public, get_country, validate_and_store_phone
@@ -96,6 +98,16 @@ def create_app(settings: Settings | None = None) -> Flask:
         password=os.getenv('SMARTCARE_ADMIN_PASSWORD', '123456'),
         name=os.getenv('SMARTCARE_ADMIN_NAME', 'مدير النظام'),
     )
+    # Restore ChatGPT/Gemini/WhatsApp admin saves after GitHub/Render redeploy.
+    try:
+        restored = database.restore_runtime_secrets()
+        if restored:
+            print(
+                f'[smartcare] restored runtime secrets from vault: {", ".join(restored)}',
+                flush=True,
+            )
+    except Exception as exc:
+        print(f'[smartcare] runtime secrets restore skipped: {exc}', flush=True)
     # Rich Hail demo: users + measurements across districts (idempotent).
     # Disable with SMARTCARE_SEED_DEMO=0 — force rebuild with SMARTCARE_SEED_DEMO_FORCE=1
     if os.getenv('SMARTCARE_SEED_DEMO', '1') != '0' and not cfg.testing:
@@ -111,7 +123,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         persistent = database.persistence_ok()
         print(
             f'[smartcare] db={cfg.db} users={database.user_count()} '
-            f'persistent={"yes" if persistent else "NO — accounts will reset on deploy/spin-down; use Render Starter + disk at /var/data"}',
+            f'persistent={"yes" if persistent else "NO — attach Render disk at /var/data so API keys survive deploys"}',
             flush=True,
         )
 
@@ -419,6 +431,9 @@ def create_app(settings: Settings | None = None) -> Flask:
                    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at''',
                 (key, value, time.time()),
             )
+        # Keep AI/WhatsApp keys outside the ephemeral deploy layer.
+        if key in RUNTIME_SECRET_KEYS:
+            save_runtime_secrets(cfg.db, database.export_runtime_secrets())
 
     def whatsapp_otp_config():
         return green_config_from_env_and_db(get_app_setting)
@@ -2821,6 +2836,17 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         if not notes:
             raise _ApiError(422, 'لا توجد إعدادات للحفظ')
+        # Force a full vault snapshot after any admin settings write.
+        vault_ok = save_runtime_secrets(cfg.db, database.export_runtime_secrets())
+        persistent = database.persistence_ok()
+        if persistent and vault_ok:
+            notes.append(tr('المفاتيح محفوظة على قرص دائم — تبقى بعد رفع GitHub'))
+        elif vault_ok and not persistent:
+            notes.append(
+                tr(
+                    'تم الحفظ، لكن التخزين غير دائم على Render — أضف قرص /var/data حتى لا تُمسح المفاتيح عند كل نشر'
+                )
+            )
         wa = whatsapp_otp_config()
         return jsonify(
             {
@@ -2830,6 +2856,8 @@ def create_app(settings: Settings | None = None) -> Flask:
                 'gemini_api_key_set': bool(get_stored_gemini_key()),
                 'green_api_enabled': bool(wa.get('enabled')),
                 'scope': 'server_wide',
+                'db_persistent': persistent,
+                'vault_saved': vault_ok,
                 'note': ' • '.join(notes),
             }
         )
