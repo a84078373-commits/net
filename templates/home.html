@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ _('لوحة التحكم') }} • SmartCare{% endblock %}
+{% block title %}{{ _('الرئيسية') }} • SmartCare{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" defer></script>
@@ -525,15 +525,24 @@ async function loadDashboard() {
     const bbox = BOUNDS.join(',');
     const heat = await fetch('/api/network-heatmap?bbox=' + encodeURIComponent(bbox)).then(r => r.json());
     const pts = [];
-    const qInt = { very_poor: 1, poor: 0.78, moderate: 0.48, good: 0.22, insufficient: 0.18, stale: 0.35 };
+    const qInt = { very_poor: 0.95, poor: 0.68, moderate: 0.35, good: 0.12, insufficient: 0.1, stale: 0.28 };
     (heat.cells || []).forEach(cell => {
       const cb = cell.bounds;
       const q = (cell.quality && cell.quality.download) || cell.status || 'insufficient';
       const color = COLORS[q] || COLORS.insufficient;
       L.rectangle([[cb[1], cb[0]], [cb[3], cb[2]]], {
-        color, weight: 0.8, fillColor: color, fillOpacity: 0.08
+        color, weight: 0.8, fillColor: color, fillOpacity: 0.1
       }).addTo(map);
-      const base = qInt[q] || 0.3;
+      const med = cell.statistics && cell.statistics.download_mbps
+        ? cell.statistics.download_mbps.median
+        : null;
+      let base = qInt[q] || 0.2;
+      if (typeof med === 'number') {
+        if (med >= 50) base = 0.12;
+        else if (med >= 15) base = 0.35;
+        else if (med >= 5) base = 0.68;
+        else base = 0.95;
+      }
       for (let iy = 0; iy < 6; iy++) {
         for (let ix = 0; ix < 6; ix++) {
           const u = (ix + 0.5) / 6, v = (iy + 0.5) / 6;
@@ -541,16 +550,16 @@ async function loadDashboard() {
           const lon = cb[0] + (cb[2] - cb[0]) * u;
           const dx = u - 0.5, dy = v - 0.5;
           const fall = Math.exp(-(dx * dx + dy * dy) / 0.09);
-          pts.push([lat, lon, Math.max(0.05, Math.min(1, base * (0.35 + 0.75 * fall)))]);
+          pts.push([lat, lon, Math.max(0.04, Math.min(1, base * (0.35 + 0.75 * fall)))]);
         }
       }
     });
     if (pts.length && L.heatLayer) {
       L.heatLayer(pts, {
-        radius: 58, blur: 44, maxZoom: 18, minOpacity: 0.45,
+        radius: 58, blur: 44, maxZoom: 18, minOpacity: 0.22,
         gradient: {
-          0.0: 'rgba(27,206,216,0)', 0.2: '#1bced8', 0.4: '#39DDB3',
-          0.55: '#F5D76E', 0.75: '#FF914D', 1.0: '#EF526A'
+          0.0: 'rgba(27,206,216,0)', 0.12: '#1bced8', 0.28: '#39DDB3',
+          0.45: '#F5D76E', 0.68: '#FF914D', 1.0: '#EF526A'
         }
       }).addTo(map);
     }

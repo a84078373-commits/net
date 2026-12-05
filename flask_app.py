@@ -673,7 +673,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             'min_samples': minimum,
             'metric': metric,
             'quality_version': QUALITY['version'],
-            'suppression': 'Cells with fewer than three contributors are not returned; counts are hidden until sample minimum is met.',
+            'suppression': 'Cells are published from real shared measurements; quality follows download/upload/ping thresholds.',
         }
 
     # ─── API routes ─────────────────────────────────────────────
@@ -702,7 +702,11 @@ def create_app(settings: Settings | None = None) -> Flask:
             return get_stored_gemini_key()
         return get_stored_openai_key()
 
-    def run_openai_analysis(text: str) -> dict:
+    def analysis_lang(explicit=None) -> str:
+        """Prefer explicit request lang, then UI cookie / X-Lang / default."""
+        return normalize_lang(explicit) or current_lang() or DEFAULT_LANG
+
+    def run_openai_analysis(text: str, *, lang: str | None = None) -> dict:
         api_key = get_stored_openai_key()
         if not api_key:
             raise _ApiError(
@@ -710,10 +714,11 @@ def create_app(settings: Settings | None = None) -> Flask:
                 'لم يضبط المدير مفتاح OpenAI بعد؛ احفظه مرة واحدة من لوحة الإدارة',
             )
         model = default_openai_model()
+        lang = analysis_lang(lang)
         payload = {
             'model': model,
             'messages': [
-                {'role': 'system', 'content': AI_INSTRUCTIONS[current_lang()]},
+                {'role': 'system', 'content': AI_INSTRUCTIONS[lang]},
                 {'role': 'user', 'content': text},
             ],
             'temperature': 0.35,
@@ -754,7 +759,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             'provider': 'openai',
         }
 
-    def run_gemini_analysis(text: str) -> dict:
+    def run_gemini_analysis(text: str, *, lang: str | None = None) -> dict:
         api_key = get_stored_gemini_key()
         if not api_key:
             raise _ApiError(
@@ -767,12 +772,13 @@ def create_app(settings: Settings | None = None) -> Flask:
             'gemini-1.5-flash-latest',
             'gemini-pro',
         ]
+        lang = analysis_lang(lang)
         payload = {
             'contents': [
                 {
                     'parts': [
                         {
-                            'text': AI_INSTRUCTIONS[current_lang()] + '\n\n' + text
+                            'text': AI_INSTRUCTIONS[lang] + '\n\n' + text
                         }
                     ]
                 }
@@ -815,10 +821,10 @@ def create_app(settings: Settings | None = None) -> Flask:
             'provider': 'gemini',
         }
 
-    def run_ai_analysis(text: str) -> dict:
+    def run_ai_analysis(text: str, *, lang: str | None = None) -> dict:
         if get_ai_provider() == 'gemini':
-            return run_gemini_analysis(text)
-        return run_openai_analysis(text)
+            return run_gemini_analysis(text, lang=lang)
+        return run_openai_analysis(text, lang=lang)
 
     @app.get('/api/network-config')
     def network_config():
@@ -2205,45 +2211,60 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         if network_bad:
             verdict = 'network_issue'
-            headline = 'يبدو أن المشكلة من الشبكة في منطقتك'
-            detail = (
-                alert['message']
-                if alert
-                else 'قياسات الحي أقل من المستوى المعتاد خلال الأيام الأخيرة.'
+            headline = tr('يبدو أن المشكلة من الشبكة في منطقتك')
+            if alert and current_lang() == 'ar':
+                detail = alert['message']
+            else:
+                detail = tr(
+                    'قياسات الحي أقل من المستوى المعتاد خلال الأيام الأخيرة.'
+                )
+            work_status = tr(
+                {
+                    'critical': 'فريق الصيانة بصدد معالجة عطل حرج',
+                    'high': 'تم رصد تدهور — الأولوية مرتفعة للفنيين',
+                    'watch': 'المنطقة تحت المراقبة الاستباقية',
+                }.get((alert or {}).get('level') or 'watch', 'المنطقة تحت المراقبة')
             )
-            work_status = {
-                'critical': 'فريق الصيانة بصدد معالجة عطل حرج',
-                'high': 'تم رصد تدهور — الأولوية مرتفعة للفنيين',
-                'watch': 'المنطقة تحت المراقبة الاستباقية',
-            }.get((alert or {}).get('level') or 'watch', 'المنطقة تحت المراقبة')
         elif device_likely:
             verdict = 'device_likely'
-            headline = 'الشبكة في الحي تبدو طبيعية — المشكلة غالبًا من الجهاز أو الواي فاي'
-            detail = 'قياسات المنطقة أفضل من نتيجتك الأخيرة، لذا ننصح بخطوات التشخيص المحلية.'
+            headline = tr(
+                'الشبكة في الحي تبدو طبيعية — المشكلة غالبًا من الجهاز أو الواي فاي'
+            )
+            detail = tr(
+                'قياسات المنطقة أفضل من نتيجتك الأخيرة، لذا ننصح بخطوات التشخيص المحلية.'
+            )
             work_status = None
         elif area_n == 0 and not alert:
             verdict = 'unclear'
-            headline = 'لا توجد قياسات كافية في حيّك بعد'
-            detail = 'نفّذ فحص سرعة مع مشاركة الموقع لنقارن حيّك ببقية حائل.'
+            headline = tr('لا توجد قياسات كافية في حيّك بعد')
+            detail = tr(
+                'نفّذ فحص سرعة مع مشاركة الموقع لنقارن حيّك ببقية حائل.'
+            )
             work_status = None
         else:
             verdict = 'healthy'
-            headline = 'الشبكة في منطقتك تبدو طبيعية'
-            detail = 'لا يوجد إنذار رادار قريب. إن استمرت المشكلة عندك فجرّب خطوات التشخيص.'
+            headline = tr('الشبكة في منطقتك تبدو طبيعية')
+            detail = tr(
+                'لا يوجد إنذار رادار قريب. إن استمرت المشكلة عندك فجرّب خطوات التشخيص.'
+            )
             work_status = None
 
         diagnostics = [
-            'أعد تشغيل الراوتر وانتظر دقيقتين ثم أعد الفحص.',
-            'جرّب شبكة الجوال (بيانات) بدل الواي فاي للمقارنة.',
-            'اقترب من الراوتر أو أزل حالة توفير الطاقة عن الواي فاي.',
-            'أغلق التطبيقات الثقيلة للتحديث/البث ثم أعد فحص السرعة.',
-            'إذا بقي الضعف على الجوال والواي فاي معًا، بلّغ رادار الأعطال من صفحة الفحص.',
+            tr('أعد تشغيل الراوتر وانتظر دقيقتين ثم أعد الفحص.'),
+            tr('جرّب شبكة الجوال (بيانات) بدل الواي فاي للمقارنة.'),
+            tr('اقترب من الراوتر أو أزل حالة توفير الطاقة عن الواي فاي.'),
+            tr('أغلق التطبيقات الثقيلة للتحديث/البث ثم أعد فحص السرعة.'),
+            tr(
+                'إذا بقي الضعف على الجوال والواي فاي معًا، بلّغ رادار الأعطال من صفحة الفحص.'
+            ),
         ]
         if verdict == 'network_issue':
             diagnostics = [
-                'المشكلة مرصودة على مستوى الحي — لا حاجة لتكرار نفس الشكوى فورًا.',
-                'اشترك بتنبيه هذه الخلية لتصلك تحديثات الحالة.',
-                'يمكنك متابعة رادار الأعطال على الخريطة لمعرفة الأولوية.',
+                tr(
+                    'المشكلة مرصودة على مستوى الحي — لا حاجة لتكرار نفس الشكوى فورًا.'
+                ),
+                tr('اشترك بتنبيه هذه الخلية لتصلك تحديثات الحالة.'),
+                tr('يمكنك متابعة رادار الأعطال على الخريطة لمعرفة الأولوية.'),
             ]
 
         return {
@@ -2253,7 +2274,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                 'lon': lon,
                 'cell_id': cid,
                 'bounds': bounds,
-                'sector': sector_label(lat, lon),
+                'sector': tr(sector_label(lat, lon)),
             },
             'verdict': verdict,
             'headline': headline,
@@ -2765,7 +2786,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             }
         )
 
-    def _parse_analyze_text():
+    def _parse_analyze_request():
         body = _json_body()
         text = body.get('text', '')
         if not isinstance(text, str):
@@ -2775,7 +2796,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             raise _ApiError(422, 'اكتب وصفًا للتحليل (3 أحرف على الأقل)')
         if len(text) > 4000:
             raise _ApiError(422, 'نص التحليل طويل جدًا (الحد 4000 حرف)')
-        return text
+        lang = analysis_lang(body.get('lang') or request.headers.get('X-Lang'))
+        return text, lang
 
     @app.get('/api/ai/status')
     def ai_status():
@@ -2802,12 +2824,14 @@ def create_app(settings: Settings | None = None) -> Flask:
         """Any signed-in user; uses the admin-stored server key from DB."""
         current_user()
         throttle(('ai', request.remote_addr or '0'), 30 if cfg.testing else 12, 3600)
-        return jsonify(run_ai_analysis(_parse_analyze_text()))
+        text, lang = _parse_analyze_request()
+        return jsonify(run_ai_analysis(text, lang=lang))
 
     @app.post('/api/admin/analyze')
     def admin_analyze():
         require_admin(current_user())
-        return jsonify(run_ai_analysis(_parse_analyze_text()))
+        text, lang = _parse_analyze_request()
+        return jsonify(run_ai_analysis(text, lang=lang))
 
     @app.delete('/api/admin/users/<user_id>')
     def admin_delete_user(user_id):
@@ -2874,11 +2898,16 @@ def create_app(settings: Settings | None = None) -> Flask:
         return response
 
     @app.get('/')
+    @app.get('/home')
     def home():
+        """Public landing page for the domain root — never requires login."""
         return render_template('home.html')
 
     @app.route('/login', methods=['GET', 'POST'])
     def web_login():
+        # Authenticated users never stay on the login screen.
+        if request.method == 'GET' and current_user(required=False):
+            return redirect(url_for('home'))
         error = None
         if request.method == 'POST':
             mode = request.form.get('mode', 'login')
@@ -2945,7 +2974,8 @@ def create_app(settings: Settings | None = None) -> Flask:
                 session['api_token'] = result['token']
                 session['user'] = result['user']
                 session['expires_at'] = result['expires_at']
-                return redirect(safe_next(request.args.get('next'), url_for('home')))
+                # Always land on the public home page after sign-in.
+                return redirect(url_for('home'))
             except _ApiError as exc:
                 error = exc.message()
         wa_cfg = whatsapp_otp_config()

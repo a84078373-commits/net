@@ -83,11 +83,14 @@ const TOKEN = JSON.parse(document.getElementById('admin-boot').textContent).toke
 const DATE_LOCALE = window.LANG === 'en' ? 'en-GB' : 'ar-SA';
 async function api(path, opts={}) {
   const method = (opts.method || 'GET').toUpperCase();
-  const headers = Object.assign({'Authorization': 'Bearer ' + TOKEN}, opts.headers || {});
+  const headers = Object.assign(
+    {'Authorization': 'Bearer ' + TOKEN, 'X-Lang': window.LANG || 'ar'},
+    opts.headers || {}
+  );
   if (opts.body != null && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
-  const res = await fetch(path, Object.assign({}, opts, {method, headers}));
+  const res = await fetch(path, Object.assign({}, opts, {method, headers, credentials: 'same-origin'}));
   if (!res.ok) {
     let d = T('خطأ {code}', {code: res.status});
     try { d = (await res.json()).detail || d; } catch (_) {}
@@ -254,7 +257,7 @@ document.getElementById('runAnalyze').onclick = async () => {
     document.getElementById('analysis').textContent = T('جارٍ التحليل…');
     const r = await api('/api/ai/analyze', {
       method: 'POST',
-      body: JSON.stringify({text})
+      body: JSON.stringify({ text, lang: window.LANG || 'ar' })
     });
     document.getElementById('analysis').textContent = r.analysis || '';
   } catch(e){

@@ -125,10 +125,14 @@ const AI_AVAILABLE = {{ ai_available|tojson }};
 const LIMITS = {{ limits|tojson }};
 const MIB = 1024 * 1024;
 const headers = TOKEN
-  ? {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json'}
-  : {'Content-Type': 'application/json'};
+  ? {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json', 'X-Lang': (window.LANG || 'ar')}
+  : {'Content-Type': 'application/json', 'X-Lang': (window.LANG || 'ar')};
 let lastStatus = null;
 let lastAiPayload = null;
+
+function aiAnalyzeBody(text) {
+  return JSON.stringify({ text: text, lang: window.LANG || 'ar' });
+}
 
 function escHtml(s) {
   return String(s == null ? '' : s)
@@ -425,11 +429,13 @@ async function analyzeStatusWithAi(data) {
       '## ' + T('نصيحة عملية');
     const res = await fetch('/api/ai/analyze', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Authorization': 'Bearer ' + TOKEN,
         'Content-Type': 'application/json',
+        'X-Lang': window.LANG || 'ar',
       },
-      body: JSON.stringify({ text: prompt }),
+      body: aiAnalyzeBody(prompt),
     });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(out.detail || T('فشل التحليل'));
@@ -517,8 +523,11 @@ runStatus(null).catch(() => {});
 
 {% if logged_in and speed_available %}
 async function speedApi(path, opts = {}) {
-  const hdrs = Object.assign({'Authorization': 'Bearer ' + TOKEN}, opts.headers || {});
-  const res = await fetch(path, Object.assign({}, opts, {headers: hdrs}));
+  const hdrs = Object.assign(
+    {'Authorization': 'Bearer ' + TOKEN, 'X-Lang': window.LANG || 'ar'},
+    opts.headers || {}
+  );
+  const res = await fetch(path, Object.assign({}, opts, {headers: hdrs, credentials: 'same-origin'}));
   if (!res.ok) {
     let detail = T('فشل الطلب');
     try { detail = (await res.json()).detail || detail; } catch (_) {}
@@ -672,17 +681,22 @@ document.getElementById('runSpeed').onclick = async () => {
     const complaintBox = document.getElementById('complaintBox');
     const complaintStatus = document.getElementById('complaintStatus');
     const btnComplaint = document.getElementById('btnComplaint');
+    // Only offer a fault report when the measurement itself is weak.
     const weak = download < 15 || ping > 120;
     complaintBox.hidden = !weak;
     complaintStatus.textContent = '';
     btnComplaint.disabled = false;
     btnComplaint.onclick = async () => {
+      if (!(download < 15 || ping > 120)) {
+        complaintStatus.textContent = T('القياس قوي — لا حاجة لبلاغ ضعف على هذه النتيجة.');
+        return;
+      }
       btnComplaint.disabled = true;
       complaintStatus.textContent = T('جارٍ إرسال البلاغ…');
       try {
         const payload = {
           category: download < 5 ? 'outage' : 'slow',
-          severity: download < 5 || ping > 200 ? 4 : 3,
+          severity: download < 5 || ping > 200 ? 4 : (download < 15 || ping > 120 ? 3 : 1),
           note: T('بلاغ تلقائي بعد فحص سرعة: ↓{dl} ↑{ul} بنق {pg}', {
             dl: download.toFixed(1), ul: upload.toFixed(1), pg: ping.toFixed(0)
           }),
@@ -735,8 +749,8 @@ document.getElementById('runSpeed').onclick = async () => {
         T('نصيحة واحدة واضحة يمكن تنفيذها الآن.');
       const ai = await speedApi('/api/ai/analyze', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({text: prompt})
+        headers: {'Content-Type': 'application/json', 'X-Lang': window.LANG || 'ar'},
+        body: aiAnalyzeBody(prompt)
       });
       openAiModal({
         title: T('تحليل فحص السرعة'),
@@ -800,11 +814,13 @@ document.getElementById('runAi').onclick = async () => {
       '## ' + T('نصيحة عملية');
     const res = await fetch('/api/ai/analyze', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Authorization': 'Bearer ' + TOKEN,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'X-Lang': window.LANG || 'ar'
       },
-      body: JSON.stringify({text: structured})
+      body: aiAnalyzeBody(structured)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || T('فشل التحليل'));

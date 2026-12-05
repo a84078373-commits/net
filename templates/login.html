@@ -46,7 +46,7 @@
                     {% endfor %}
                     <span class="dial-caret" aria-hidden="true"></span>
                   </button>
-                  <input id="phone" name="phone" required inputmode="tel" autocomplete="username" placeholder="05xxxxxxxx" value="{{ request.form.get('phone','') if request.method=='POST' else '' }}">
+                  <input id="phone" name="phone" required inputmode="tel" autocomplete="username" placeholder="5xxxxxxxx" value="{{ request.form.get('phone','') if request.method=='POST' else '' }}">
                 </div>
                 <div class="country-pop" id="countryPop" hidden>
                   <input type="search" class="country-search" id="countrySearch" placeholder="{{ _('ابحث عن الدولة') }}" autocomplete="off">
@@ -317,7 +317,7 @@
     return {
       iso: countrySel.value || 'SA',
       dial: (opt && opt.dataset.dial) || '966',
-      example: (opt && opt.dataset.example) || '05xxxxxxxx',
+      example: (opt && opt.dataset.example) || '5xxxxxxxx',
       prefix: (opt && opt.dataset.prefix) || '',
     };
   }
@@ -325,10 +325,8 @@
   function syncCountryUi() {
     const c = selectedCountry();
     dialBadge.textContent = '+' + c.dial;
-    const example = c.iso === 'SA' && c.prefix === '0'
-      ? '05' + (c.example.replace(/^5/, '') || 'xxxxxxxx')
-      : (c.prefix ? c.prefix : '') + c.example;
-    phoneInput.placeholder = example || c.example;
+    // National number only (no leading trunk 0). SA example: 5xxxxxxxx next to +966.
+    phoneInput.placeholder = c.example || '5xxxxxxxx';
     const picked = countryList.querySelector('.country-item.is-selected');
     const flagEl = document.getElementById('countryCurrentFlag');
     if (flagEl) {
@@ -512,7 +510,7 @@
         body.family_name = document.getElementById('family_name').value.trim();
       }
       await apiJson('/api/auth/whatsapp/verify', body);
-      waStatus.textContent = T('تم التحقق — جارٍ فتح لوحة التحكم…');
+      waStatus.textContent = T('تم التحقق — جارٍ فتح الصفحة الرئيسية…');
       location.href = {{ url_for('home')|tojson }};
     } catch (e) {
       waStatus.textContent = e.message || String(e);

@@ -326,7 +326,8 @@ EN: dict[str, str] = {
     'يلزم تسجيل الدخول بالخادم': 'You need to log in',
     'هذه الصفحة للمدير فقط': 'This page is for the admin only',
     'حقول غير صالحة؛ أدخل رقم الجوال وكلمة المرور': 'Invalid fields; enter your phone number and password',
-    'رقم الجوال يجب أن يكون 05xxxxxxxx': 'Phone number must be 05xxxxxxxx',
+    'رقم الجوال يجب أن يكون 05xxxxxxxx': 'Phone number must be 5xxxxxxxx',
+    'رقم الجوال يجب أن يكون 5xxxxxxxx': 'Phone number must be 5xxxxxxxx',
     'كلمة المرور من 6 إلى 128 حرفًا': 'Password must be 6 to 128 characters',
     'حقول غير صالحة في الطلب': 'Invalid fields in the request',
     '{label} غير صالح': '{label} is invalid',
@@ -410,6 +411,8 @@ EN: dict[str, str] = {
     'بلّغ عن عطل / ضعف': 'Report an outage / weakness',
     'جارٍ إرسال البلاغ…': 'Sending report…',
     'تم تسجيل البلاغ في رادار الأعطال.': 'Report logged in the outage radar.',
+    'القياس قوي — لا حاجة لبلاغ ضعف على هذه النتيجة.':
+        'This measurement is strong — no weak-network complaint is needed.',
     'بلاغ تلقائي بعد فحص سرعة: ↓{dl} ↑{ul} بنق {pg}':
         'Auto report after speed test: ↓{dl} ↑{ul} ping {pg}',
     'يقارن الشكاوى والقياسات الحالية بالمعتاد لنفس الحي ونفس الوقت. إذا ارتفع الاثنان معًا يظهر إنذار مبكر على الخريطة ولوحة الأولويات.':
@@ -472,7 +475,58 @@ EN: dict[str, str] = {
         'Is it more likely the network, the device, or the location? In short lines.',
     'نصيحة واحدة واضحة يمكن تنفيذها الآن.': 'One clear tip you can apply now.',
     'اكتب بالعربية فقط وبهذا الشكل حرفيًا (عناوين ## ثم نقاط قصيرة):':
-        'Write in Arabic only, exactly in this shape (## headings then short bullets):',
+        'Write in English only, exactly in this shape (## headings then short bullets):',
+    'يبدو أن المشكلة من الشبكة في منطقتك':
+        'The issue seems to be with the network in your area',
+    'قياسات الحي أقل من المستوى المعتاد خلال الأيام الأخيرة.':
+        'Neighborhood measurements are below the usual level in recent days.',
+    'فريق الصيانة بصدد معالجة عطل حرج': 'Maintenance is handling a critical outage',
+    'تم رصد تدهور — الأولوية مرتفعة للفنيين':
+        'Degradation detected — high priority for technicians',
+    'المنطقة تحت المراقبة الاستباقية': 'The area is under proactive monitoring',
+    'المنطقة تحت المراقبة': 'The area is under monitoring',
+    'الشبكة في الحي تبدو طبيعية — المشكلة غالبًا من الجهاز أو الواي فاي':
+        'The neighborhood network looks normal — the issue is likely your device or Wi‑Fi',
+    'قياسات المنطقة أفضل من نتيجتك الأخيرة، لذا ننصح بخطوات التشخيص المحلية.':
+        'Area measurements are better than your last result, so try local troubleshooting steps.',
+    'لا توجد قياسات كافية في حيّك بعد':
+        'There are not enough measurements in your neighborhood yet',
+    'نفّذ فحص سرعة مع مشاركة الموقع لنقارن حيّك ببقية حائل.':
+        'Run a speed test with location sharing so we can compare your area with the rest of Hail.',
+    'الشبكة في منطقتك تبدو طبيعية': 'The network in your area looks normal',
+    'لا يوجد إنذار رادار قريب. إن استمرت المشكلة عندك فجرّب خطوات التشخيص.':
+        'No nearby radar alert. If the problem continues, try the troubleshooting steps.',
+    'أعد تشغيل الراوتر وانتظر دقيقتين ثم أعد الفحص.':
+        'Restart the router, wait two minutes, then retest.',
+    'جرّب شبكة الجوال (بيانات) بدل الواي فاي للمقارنة.':
+        'Try mobile data instead of Wi‑Fi for comparison.',
+    'اقترب من الراوتر أو أزل حالة توفير الطاقة عن الواي فاي.':
+        'Move closer to the router or disable Wi‑Fi power saving.',
+    'أغلق التطبيقات الثقيلة للتحديث/البث ثم أعد فحص السرعة.':
+        'Close heavy update/streaming apps, then rerun the speed test.',
+    'إذا بقي الضعف على الجوال والواي فاي معًا، بلّغ رادار الأعطال من صفحة الفحص.':
+        'If weakness remains on both mobile data and Wi‑Fi, report it from the test page.',
+    'المشكلة مرصودة على مستوى الحي — لا حاجة لتكرار نفس الشكوى فورًا.':
+        'The issue is already noted at neighborhood level — no need to repeat the same complaint immediately.',
+    'اشترك بتنبيه هذه الخلية لتصلك تحديثات الحالة.':
+        'Subscribe to alerts for this cell to get status updates.',
+    'يمكنك متابعة رادار الأعطال على الخريطة لمعرفة الأولوية.':
+        'You can follow the outage radar on the map to see priority.',
+    'خارج حدود حائل': 'Outside Hail bounds',
+    'شمال': 'North',
+    'جنوب': 'South',
+    'شرق': 'East',
+    'غرب': 'West',
+    'وسط': 'Central',
+    'وسط حائل': 'Central Hail',
+    'شرق حائل': 'East Hail',
+    'غرب حائل': 'West Hail',
+    'شمال حائل': 'North Hail',
+    'جنوب حائل': 'South Hail',
+    'شمال شرق حائل': 'Northeast Hail',
+    'شمال غرب حائل': 'Northwest Hail',
+    'جنوب شرق حائل': 'Southeast Hail',
+    'جنوب غرب حائل': 'Southwest Hail',
     'التحليل الذكي': 'Smart analysis',
     'قراءة وصفية لمشكلتك عبر Gemini على الخادم':
         'A descriptive read of your issue via ChatGPT on the server',
@@ -719,6 +773,7 @@ EN: dict[str, str] = {
     'جارٍ إرسال الرمز…': 'Sending code…',
     'جارٍ التحقق…': 'Verifying…',
     'تم التحقق — جارٍ فتح لوحة التحكم…': 'Verified — opening the dashboard…',
+    'تم التحقق — جارٍ فتح الصفحة الرئيسية…': 'Verified — opening the home page…',
     'تم إرسال رمز التحقق عبر واتساب': 'Verification code sent via WhatsApp',
     'تحقق واتساب غير مفعّل حتى يضبط المدير GREEN API.':
         'WhatsApp verification is off until the admin configures GREEN API.',
@@ -737,7 +792,9 @@ EN: dict[str, str] = {
         'GREEN API is not configured yet; save the instance id and token from Admin or .env',
     'غرض التحقق غير صالح': 'Invalid verification purpose',
     'رقم الجوال غير صالح؛ استخدم صيغة 05xxxxxxxx':
-        'Invalid mobile number; use the 05xxxxxxxx format',
+        'Invalid mobile number; use the 5xxxxxxxx format',
+    'رقم الجوال غير صالح؛ استخدم صيغة 5xxxxxxxx':
+        'Invalid mobile number; use the 5xxxxxxxx format',
     'انتظر قليلًا قبل طلب رمز جديد': 'Wait a moment before requesting a new code',
     'تعذر إرسال واتساب عبر GREEN API: {error}':
         'Could not send WhatsApp via GREEN API: {error}',
@@ -782,13 +839,15 @@ EN: dict[str, str] = {
 
 AI_INSTRUCTIONS = {
     'ar': (
-        'أنت محلل شبكات اتصالات خبير لمدينة حائل. أجب بالعربية بوضوح وسرعة. '
+        'أنت محلل شبكات اتصالات خبير لمدينة حائل. أجب باللغة العربية فقط بوضوح وسرعة. '
+        'لا تخلط الإنجليزية في الرد إلا إذا كانت وحدات قياس (Mbps/ms). '
         'حلّل مشكلة الشبكة أو ملخص القياس، واذكر الأسباب المحتملة العملية، '
         'ثم أعطِ 3–6 خطوات قابلة للتنفيذ للمستخدم أو الفني. '
         'لا تخترع أرقام سرعة غير موجودة في النص، ولا تدّعِ أنك بديل عن القياس الفعلي.'
     ),
     'en': (
-        'You are an expert telecom network analyst for Hail. Answer in English, clearly and quickly. '
+        'You are an expert telecom network analyst for Hail. Answer in English only, clearly and quickly. '
+        'Do not mix Arabic into the reply except for proper place names if needed. '
         'Analyze the network issue or measurement summary, give practical likely causes, '
         'then provide 3–6 actionable steps for the user or technician. '
         'Do not invent speed numbers that are not in the text, and do not claim to replace a real measurement.'

@@ -169,26 +169,43 @@ function intensityOf(cell) {
   const mode = modeKey();
   if (mode === 'density') {
     const n = cell.sample_count || 0;
-    return Math.max(0.15, Math.min(1, n / 20));
+    return Math.max(0.08, Math.min(1, n / 20));
+  }
+  // Prefer raw median so strong/weak map to cool/hot continuously.
+  const med = medianOf(cell);
+  if (med != null) {
+    if (metricKey() === 'ping') {
+      // Higher ping = hotter (weak)
+      if (med <= 50) return 0.12;
+      if (med <= 100) return 0.35;
+      if (med <= 200) return 0.68;
+      return 0.95;
+    }
+    // Higher speed = cooler (strong)
+    if (med >= 50) return 0.12;
+    if (med >= 15) return 0.35;
+    if (med >= 5) return 0.68;
+    return 0.95;
   }
   const q = qualityOf(cell);
-  const mapQ = { very_poor: 1, poor: 0.78, moderate: 0.48, good: 0.22, stale: 0.35, insufficient: 0.18, ready: 0.4, personal: 0.55 };
-  if (mapQ[q] != null) return mapQ[q];
-  const med = medianOf(cell);
-  if (med == null) return 0.25;
-  if (metricKey() === 'ping') {
-    // Higher ping = hotter
-    return Math.max(0.15, Math.min(1, med / 250));
-  }
-  // Lower speed = hotter
-  return Math.max(0.15, Math.min(1, 1 - Math.min(med, 100) / 100));
+  const mapQ = {
+    very_poor: 0.95,
+    poor: 0.68,
+    moderate: 0.35,
+    good: 0.12,
+    stale: 0.28,
+    insufficient: 0.1,
+    ready: 0.3,
+    personal: 0.3,
+  };
+  return mapQ[q] != null ? mapQ[q] : 0.2;
 }
 function cellCenter(cell) {
   const b = cell.bounds;
   return [(b[1] + b[3]) / 2, (b[0] + b[2]) / 2];
 }
-function glowColor(q, mine) {
-  if (mine) return '#ff375e';
+function glowColor(q, _mine) {
+  // Color by real quality for both public and personal samples (not always red).
   return COLORS[q] || COLORS.insufficient;
 }
 
@@ -235,12 +252,12 @@ function heatOptionsForZoom(z) {
     blur,
     maxZoom: 18,
     max: 1,
-    minOpacity: 0.5,
+    minOpacity: 0.22,
     gradient: {
       0.0: 'rgba(27,206,216,0)',
-      0.15: '#1bced8',
-      0.32: '#39DDB3',
-      0.48: '#F5D76E',
+      0.12: '#1bced8',
+      0.28: '#39DDB3',
+      0.45: '#F5D76E',
       0.68: '#FF914D',
       0.86: '#EF526A',
       1.0: '#c81e3a',
@@ -412,38 +429,57 @@ function renderLayers() {
     if (showHeat) heatPts.push(...expandCellHeat(cell, 1));
   });
 
+  const measuredIds = new Set();
+  (lastPublic || []).forEach((cell) => measuredIds.add(cell.id));
+  (lastMine || []).forEach((cell) => measuredIds.add(cell.id));
+
   (lastMine || []).forEach((cell) => {
+    const q = qualityOf(cell);
+    const color = glowColor(q, true);
     if (showMine) {
-      // Thin outline only when heat is on — the thermal cloud is the main visual.
+      // Outline + marker follow the real quality color (green strong / red weak).
       if (!showHeat) {
-        drawCell(cell, { color: '#ff375e', weight: 2.4, fillOpacity: 0.22, mine: true }).addTo(mineLayer);
+        drawCell(cell, { color, weight: 2.4, fillOpacity: 0.28, mine: true }).addTo(mineLayer);
       } else {
-        drawCell(cell, { color: '#ff375e', weight: 1.5, fillOpacity: 0.06, mine: true }).addTo(mineLayer);
+        drawCell(cell, { color, weight: 1.5, fillOpacity: 0.08, mine: true }).addTo(mineLayer);
       }
       const c = cellCenter(cell);
       L.circleMarker(c, {
         radius: showHeat ? 5 : 7,
         color: '#fff',
         weight: 2,
-        fillColor: '#ff375e',
+        fillColor: color,
         fillOpacity: 0.95,
         className: 'mine-pulse',
       }).bindPopup(popupHtml(cell, true), { className: 'heat-popup' }).addTo(mineLayer);
     }
-    if (showHeat) heatPts.push(...expandCellHeat(cell, 1.15));
+    // Personal samples use true intensity (no artificial red boost).
+    if (showHeat) heatPts.push(...expandCellHeat(cell, 1));
   });
 
-  // Fold radar risk into the heat so alert zones glow hotter.
+  // Radar only heats cells that do not already have a strong measurement.
   const togRadarHeat = document.getElementById('togRadar');
   if (togRadarHeat && togRadarHeat.checked) {
     (lastRadar.alerts || []).forEach((alert) => {
       if (alert.level === 'info') return;
+      if (alert.id && measuredIds.has(alert.id)) {
+        const mineHit = (lastMine || []).find((c) => c.id === alert.id);
+        const pubHit = (lastPublic || []).find((c) => c.id === alert.id);
+        const hit = mineHit || pubHit;
+        const q = hit ? qualityOf(hit) : null;
+        if (q === 'good' || q === 'moderate') return;
+      }
+      const avgDl = alert.factors && alert.factors.avg_download_mbps;
+      if (typeof avgDl === 'number' && avgDl >= 15) return;
       heatPts.push(...expandCellHeat({
         bounds: alert.bounds,
         quality: { download: alert.level === 'critical' ? 'very_poor' : 'poor' },
         status: 'ready',
         sample_count: 8,
-      }, 1.15 + alert.risk * 0.95));
+        statistics: {
+          download_mbps: { median: typeof avgDl === 'number' ? avgDl : 4 },
+        },
+      }, 0.85 + Math.min(0.4, (alert.risk || 0) * 0.5)));
     });
   }
 
@@ -453,7 +489,7 @@ function renderLayers() {
   const legend = document.getElementById('legend');
   legend.innerHTML = ['good', 'moderate', 'poor', 'very_poor'].map((k) =>
     `<span><i style="background:${COLORS[k]}"></i>${label(k)}</span>`
-  ).join('') + `<span><i style="background:#ff375e"></i>${T('قياساتك')}</span>` +
+  ).join('') + `<span><i style="background:${COLORS.good};outline:2px solid #fff"></i>${T('قياساتك')}</span>` +
     `<span><i style="background:#ff1744"></i>${T('رادار الأعطال')}</span>`;
 
   document.getElementById('statCells').textContent = String((lastPublic || []).length);

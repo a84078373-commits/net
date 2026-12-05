@@ -6,6 +6,7 @@ from typing import Any
 
 # iso, flag emoji, Arabic name, English name, dial, national regex (local digits only)
 COUNTRIES: list[dict[str, Any]] = [
+    # local_prefix kept for pasted 05… numbers; login UI asks for national digits only (5xxxxxxxx).
     {'iso': 'SA', 'flag': '🇸🇦', 'name_ar': 'السعودية', 'name_en': 'Saudi Arabia', 'dial': '966', 'pattern': r'^5\d{8}$', 'example': '5xxxxxxxx', 'local_prefix': '0'},
     {'iso': 'AE', 'flag': '🇦🇪', 'name_ar': 'الإمارات', 'name_en': 'United Arab Emirates', 'dial': '971', 'pattern': r'^5\d{8}$', 'example': '5xxxxxxxx', 'local_prefix': '0'},
     {'iso': 'EG', 'flag': '🇪🇬', 'name_ar': 'مصر', 'name_en': 'Egypt', 'dial': '20', 'pattern': r'^1\d{9}$', 'example': '1xxxxxxxxx', 'local_prefix': '0'},
