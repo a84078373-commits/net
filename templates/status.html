@@ -295,11 +295,14 @@ function readGeoPosition(pos) {
   };
 }
 
-/** High-accuracy GPS: prefer a fresh fix, then refine with watchPosition until sharp enough. */
+/**
+ * Get a usable location quickly, then briefly refine.
+ * Never block forever waiting for perfect GPS — indoor/network fixes are accepted.
+ */
 function getPosition(opts) {
   const detailed = !!(opts && opts.detailed);
-  const targetAcc = (opts && opts.targetAccuracy) || 60;
-  const maxWaitMs = (opts && opts.maxWaitMs) || 25000;
+  const targetAcc = (opts && opts.targetAccuracy) || 250;
+  const maxWaitMs = (opts && opts.maxWaitMs) || 10000;
   return new Promise((resolve) => {
     if (!navigator.geolocation) {
       return resolve(detailed ? { error: 'unsupported' } : null);
@@ -320,10 +323,12 @@ function getPosition(opts) {
       if (!best || cur.accuracy < best.accuracy) best = cur;
       if (best.accuracy <= targetAcc) finish(best);
     };
+    // First try: high accuracy.
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         consider(pos);
         if (done) return;
+        // Brief refine window only; then accept the best fix we have.
         watchId = navigator.geolocation.watchPosition(
           (p) => consider(p),
           () => { if (best) finish(best); },
@@ -332,13 +337,20 @@ function getPosition(opts) {
         setTimeout(() => {
           if (best) finish(best);
           else finish(detailed ? { error: 'timeout' } : null);
-        }, maxWaitMs);
+        }, Math.min(6000, maxWaitMs));
       },
-      (err) => {
-        if (best) return finish(best);
-        finish(detailed ? { error: geoErrorCode(err) } : null);
+      () => {
+        // Fallback: allow coarser network/Wi‑Fi location so checks still work indoors.
+        navigator.geolocation.getCurrentPosition(
+          (pos) => finish(readGeoPosition(pos)),
+          (err) => {
+            if (best) return finish(best);
+            finish(detailed ? { error: geoErrorCode(err) } : null);
+          },
+          { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+        );
       },
-      { enableHighAccuracy: true, timeout: Math.min(20000, maxWaitMs), maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: Math.min(12000, maxWaitMs), maximumAge: 0 }
     );
   });
 }
@@ -373,13 +385,15 @@ async function runStatus(coords) {
   if (!coords || typeof coords.lat !== 'number' || typeof coords.lon !== 'number') {
     throw new Error(T('يلزم تحديد موقعك بدقة عبر GPS قبل التشخيص؛ اسمح بالموقع وأعد المحاولة'));
   }
-  if (coords.accuracy != null && coords.accuracy > 1500) {
-    throw new Error(T('دقة الموقع ضعيفة جدًا (~{meters} م). فعّل GPS في مكان مفتوح ثم أعد الفحص.', {
-      meters: Math.round(coords.accuracy),
-    }));
-  }
+  // Do not hard-block coarse indoor/network accuracy — still diagnose with a warning.
   line.textContent = T('تأكيد اسم الموقع…');
-  const place = coords.place || await reverseGeocode(coords.lat, coords.lon);
+  let place = coords.place || null;
+  try {
+    place = place || await Promise.race([
+      reverseGeocode(coords.lat, coords.lon),
+      new Promise((resolve) => setTimeout(() => resolve(null), 3500)),
+    ]);
+  } catch (_) { place = null; }
   if (place) coords.place = place;
   line.textContent = T('جاري التحليل…') +
     (coords.accuracy != null ? ' · ±' + Math.round(coords.accuracy) + ' m' : '');
@@ -398,7 +412,14 @@ async function runStatus(coords) {
   badge.textContent = ui.label;
   badge.className = 'status-verdict ' + ui.cls;
   document.getElementById('verdictHeadline').textContent = data.headline || '';
-  document.getElementById('verdictDetail').textContent = data.detail || '';
+  let detail = data.detail || '';
+  if (data.location && data.location.coarse) {
+    detail = (detail ? detail + ' ' : '') +
+      T('ملاحظة: دقة الموقع تقريبية (±{meters} م) — النتيجة تعتمد على أقرب حي متاح.', {
+        meters: Math.round(data.location.accuracy_m || coords.accuracy || 0),
+      });
+  }
+  document.getElementById('verdictDetail').textContent = detail;
   const loc = data.location || {};
   const area = data.area || {};
   const placeLabel = loc.place || loc.sector || '—';
@@ -542,7 +563,7 @@ document.getElementById('btnCheckStatus').onclick = async () => {
   btn.disabled = true;
   document.getElementById('statusLine').textContent = T('تحديد موقع دقيق عبر GPS…');
   try {
-    const coords = await getPosition({ targetAccuracy: 50, maxWaitMs: 28000 });
+    const coords = await getPosition({ targetAccuracy: 300, maxWaitMs: 12000 });
     if (!coords || coords.error) {
       const err = coords && coords.error;
       throw new Error(
@@ -657,7 +678,7 @@ document.getElementById('runSpeed').onclick = async () => {
     let loc = null;
     if (wantShare) {
       status.textContent = T('تحديد الموقع للخريطة…');
-      loc = await getPosition({ detailed: true, targetAccuracy: 50, maxWaitMs: 28000 });
+      loc = await getPosition({ detailed: true, targetAccuracy: 300, maxWaitMs: 12000 });
       if (!locOk(loc)) {
         const why = (loc && loc.error) || 'unavailable';
         const tip = why === 'denied'
@@ -669,7 +690,7 @@ document.getElementById('runSpeed').onclick = async () => {
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
         throw new Error(T('يلزم إذن الموقع لرسم القياس على الخريطة.'));
       }
-      if (loc.accuracy > 2000) {
+      if (loc.accuracy > 8000) {
         saveInfo.hidden = false;
         saveInfo.textContent = T('دقة الموقع ضعيفة (~{meters} م). فعّل GPS في مكان مفتوح ثم أعد الفحص، أو ألغِ مشاركة الموقع.', {meters: Math.round(loc.accuracy)});
         throw new Error(T('دقة الموقع غير كافية للخريطة.'));
@@ -737,7 +758,7 @@ document.getElementById('runSpeed').onclick = async () => {
       measurement_time: Date.now() / 1000,
       test_status: 'completed'
     };
-    if (locOk(loc) && loc.accuracy <= 2000) {
+    if (locOk(loc) && loc.accuracy <= 8000) {
       body.share_location = true;
       body.latitude = loc.latitude;
       body.longitude = loc.longitude;
@@ -765,7 +786,7 @@ document.getElementById('runSpeed').onclick = async () => {
     } else if (wantShare && !locOk(loc)) {
       saveInfo.textContent = T('تم الحفظ بدون موقع — اسمح بإذن الموقع ثم أعد الفحص للرسم على الخريطة.');
       status.textContent = T('تم الحفظ بدون موقع');
-    } else if (wantShare && locOk(loc) && loc.accuracy > 2000) {
+    } else if (wantShare && locOk(loc) && loc.accuracy > 8000) {
       saveInfo.textContent = T('دقة الموقع ضعيفة (~{meters} م) فلم يُرسم على الخريطة، لكن القياس محفوظ. فعّل GPS في مكان مفتوح وأعد الفحص.', {meters: Math.round(loc.accuracy)});
       status.textContent = T('تم الحفظ (بدون خلية)');
     } else {
@@ -796,7 +817,7 @@ document.getElementById('runSpeed').onclick = async () => {
             dl: download.toFixed(1), ul: upload.toFixed(1), pg: ping.toFixed(0)
           }),
         };
-        if (locOk(loc) && loc.accuracy <= 2000) {
+        if (locOk(loc) && loc.accuracy <= 8000) {
           payload.latitude = loc.latitude;
           payload.longitude = loc.longitude;
         } else if (saved.cell_id) {

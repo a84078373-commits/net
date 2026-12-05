@@ -611,6 +611,8 @@ EN: dict[str, str] = {
         'A precise GPS location is required before diagnosis; allow location and try again',
     'دقة الموقع ضعيفة جدًا (~{meters} م). فعّل GPS في مكان مفتوح ثم أعد الفحص.':
         'Location accuracy is too weak (~{meters} m). Turn on GPS outdoors and retry.',
+    'ملاحظة: دقة الموقع تقريبية (±{meters} م) — النتيجة تعتمد على أقرب حي متاح.':
+        'Note: location accuracy is approximate (±{meters} m) — the result uses the nearest available neighborhood.',
     'برزان': 'Barzan',
     'أجا': 'Aja',
     'الزهرة (قريب)': 'Al-Zahra (nearby)',

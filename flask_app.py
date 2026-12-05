@@ -1407,8 +1407,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             if latitude is None or longitude is None or location_accuracy_m is None:
                 raise _ApiError(422, 'مشاركة الخريطة تحتاج موافقة وموقعًا ودقة معلومين')
             # Worldwide cells allowed for testing; Hail remains the default map view only.
-            # Cells are ~1 km; allow up to 2 km horizontal accuracy (mobile GPS/network).
-            if location_accuracy_m > 2000:
+            # Cells are ~1 km; allow coarse network/Wi‑Fi fixes (common indoors ~1–5 km).
+            if location_accuracy_m > 8000:
                 raise _ApiError(
                     422, 'دقة الموقع غير كافية لتصنيف خلية؛ يمكنك الحفظ دون مشاركة'
                 )
@@ -2151,6 +2151,9 @@ def create_app(settings: Settings | None = None) -> Flask:
             loc_info['place'] = loc_info['sector']
         if loc_info.get('district'):
             loc_info['district'] = tr(loc_info['district'])
+        loc_info['coarse'] = bool(
+            accuracy_m is not None and accuracy_m > 500
+        )
         radar = build_outage_radar(
             [bounds[0] - 0.02, bounds[1] - 0.02, bounds[2] + 0.02, bounds[3] + 0.02]
         )
@@ -2374,12 +2377,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                 422,
                 'يلزم تحديد موقعك بدقة عبر GPS قبل التشخيص؛ اسمح بالموقع وأعد المحاولة',
             )
-        if accuracy_m is not None and accuracy_m > 1500:
-            raise _ApiError(
-                422,
-                'دقة الموقع ضعيفة جدًا (~{meters} م). فعّل GPS في مكان مفتوح ثم أعد الفحص.',
-                meters=int(round(accuracy_m)),
-            )
+        # Accept any valid browser fix. Coarse accuracy is shown as a warning, not a hard block.
         return jsonify(
             diagnose_my_network(
                 lat,
