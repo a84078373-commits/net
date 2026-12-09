@@ -34,8 +34,21 @@ Thumbs.db
 # Large / local tooling binaries
 bin/
 *.exe
-report_assets/plantuml.jar
 
-# Temp / archives
+# Coop reports / presentation (local only — not part of the web app)
+report_assets/
+_gen_coop_docs.py
+ALjowhara*
+MR*.docx
+MR*.pdf
+SmartCare_*.docx
+SmartCare_*.pdf
+SmartCare_*.pptx
+~$*
+
+# Temp / archives / local checks
 templates.zip
 *.log
+_check_*.py
+_test_*.py
+_tmp_*/
