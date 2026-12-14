@@ -205,8 +205,7 @@ class Database:
                 jitter_ms REAL, packet_loss_percent REAL, connection_type TEXT NOT NULL, connection_source TEXT NOT NULL,
                 carrier_name TEXT, carrier_source TEXT, cell_y INTEGER, cell_x INTEGER, location_accuracy_m REAL,
                 measurement_time REAL NOT NULL, created_at REAL NOT NULL, test_status TEXT NOT NULL,
-                server_id TEXT NOT NULL, session_id TEXT UNIQUE NOT NULL, hour_bucket INTEGER NOT NULL,
-                UNIQUE(user_id,cell_y,cell_x,hour_bucket));
+                server_id TEXT NOT NULL, session_id TEXT UNIQUE NOT NULL, hour_bucket INTEGER NOT NULL);
               CREATE INDEX IF NOT EXISTS measurement_geo_time ON network_measurements(cell_y,cell_x,measurement_time);
               CREATE INDEX IF NOT EXISTS measurement_time ON network_measurements(measurement_time);
               CREATE TABLE IF NOT EXISTS service_complaints(
@@ -275,6 +274,39 @@ class Database:
             ):
                 if col not in cols:
                     db.execute(f'ALTER TABLE users ADD COLUMN {col} {decl}')
+            # Allow multiple shared measurements per cell/hour (drop legacy unique).
+            table_sql = db.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='network_measurements'"
+            ).fetchone()
+            table_ddl = (
+                (table_sql[0] or '').replace(' ', '').replace('\n', '') if table_sql else ''
+            )
+            needs_rebuild = 'UNIQUE(user_id,cell_y,cell_x,hour_bucket)' in table_ddl
+            if needs_rebuild:
+                db.execute('ALTER TABLE network_measurements RENAME TO network_measurements_old')
+                db.execute(
+                    '''CREATE TABLE network_measurements(
+                        id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        download_mbps REAL NOT NULL, upload_mbps REAL NOT NULL, ping_ms REAL NOT NULL,
+                        jitter_ms REAL, packet_loss_percent REAL, connection_type TEXT NOT NULL, connection_source TEXT NOT NULL,
+                        carrier_name TEXT, carrier_source TEXT, cell_y INTEGER, cell_x INTEGER, location_accuracy_m REAL,
+                        measurement_time REAL NOT NULL, created_at REAL NOT NULL, test_status TEXT NOT NULL,
+                        server_id TEXT NOT NULL, session_id TEXT UNIQUE NOT NULL, hour_bucket INTEGER NOT NULL)'''
+                )
+                db.execute(
+                    '''INSERT INTO network_measurements
+                       SELECT id,user_id,download_mbps,upload_mbps,ping_ms,jitter_ms,packet_loss_percent,
+                              connection_type,connection_source,carrier_name,carrier_source,cell_y,cell_x,
+                              location_accuracy_m,measurement_time,created_at,test_status,server_id,session_id,hour_bucket
+                       FROM network_measurements_old'''
+                )
+                db.execute('DROP TABLE network_measurements_old')
+                db.execute(
+                    'CREATE INDEX IF NOT EXISTS measurement_geo_time ON network_measurements(cell_y,cell_x,measurement_time)'
+                )
+                db.execute(
+                    'CREATE INDEX IF NOT EXISTS measurement_time ON network_measurements(measurement_time)'
+                )
         if os.name == 'posix':
             with suppress(OSError):
                 os.chmod(path, 0o600)

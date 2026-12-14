@@ -1463,7 +1463,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                     ),
                 )
         except sqlite3.IntegrityError:
-            raise _ApiError(409, 'تم تسجيل نتيجة لهذه الخلية خلال الساعة؛ لا تُكرر المساهمات')
+            raise _ApiError(409, 'تعذر حفظ القياس؛ أعد الفحص لجلسة جديدة')
         with lock:
             s['used'] = True
         return jsonify(
@@ -1932,17 +1932,6 @@ def create_app(settings: Settings | None = None) -> Flask:
         cid = secrets.token_urlsafe(14)
         now = time.time()
         with database.connect() as db:
-            # Rate-limit: one complaint per user/cell/hour.
-            if y is not None:
-                hour_bucket = int(now // 3600)
-                dup = db.execute(
-                    '''SELECT id FROM service_complaints
-                       WHERE user_id=? AND cell_y=? AND cell_x=?
-                         AND created_at >= ? LIMIT 1''',
-                    (user['id'], y, x, hour_bucket * 3600),
-                ).fetchone()
-                if dup:
-                    raise _ApiError(429, 'تم تسجيل نتيجة لهذه الخلية خلال الساعة؛ لا تُكرر المساهمات')
             db.execute(
                 '''INSERT INTO service_complaints
                    (id,user_id,cell_y,cell_x,category,severity,note,created_at)
