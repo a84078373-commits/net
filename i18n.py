@@ -609,6 +609,7 @@ EN: dict[str, str] = {
     'سجّل الدخول للاشتراك بالتنبيه': 'Sign in to subscribe to alerts',
     'تحديد الموقع…': 'Getting location…',
     'تحديد موقع دقيق عبر GPS…': 'Getting a precise GPS location…',
+    'جاري تحديد الموقع…': 'Locating…',
     'تأكيد اسم الموقع…': 'Confirming place name…',
     'الموقع': 'Place',
     'دقة GPS': 'GPS accuracy',
@@ -617,6 +618,24 @@ EN: dict[str, str] = {
         'A precise GPS location is required before diagnosis; allow location and try again',
     'دقة الموقع ضعيفة جدًا (~{meters} م). فعّل GPS في مكان مفتوح ثم أعد الفحص.':
         'Location accuracy is too weak (~{meters} m). Turn on GPS outdoors and retry.',
+    'الموقع التقريبي خارج حائل وغير دقيق بما يكفي. فعّل GPS الحقيقي ثم أعد المحاولة.':
+        'The approximate location is outside Hail and not accurate enough. Enable real GPS and try again.',
+    'رُفض موقع الشبكة التقريبي. المطلوب GPS فقط — فعّل الموقع الدقيق/GPS على الجوال وفي مكان مفتوح.':
+        'Approximate network location was rejected. GPS only — enable precise location/GPS on a phone outdoors.',
+    'رُفض موقع الشبكة التقريبي. المطلوب موقع فعلي — فعّل الموقع الدقيق على الجوال وفي مكان مفتوح.':
+        'Approximate network location was rejected. A real location is required — enable precise location on your phone outdoors.',
+    'الموقع خارج حدود حائل. تحقق من GPS ثم أعد المحاولة.':
+        'Location is outside Hail bounds. Check GPS and try again.',
+    'تعذر الحصول على GPS. اسمح بالموقع الدقيق وأعد المحاولة من جوال فيه GPS.':
+        'Could not get GPS. Allow precise location and retry from a phone with GPS.',
+    'يلزم موقع GPS حقيقي لرسم القياس على الخريطة.':
+        'A real GPS location is required to plot the measurement on the map.',
+    'رُفض موقع الشبكة التقريبي فلم يُرسم على الخريطة. المطلوب GPS فقط.':
+        'Approximate network location was rejected and not plotted. GPS only.',
+    'رُفض موقع الشبكة التقريبي فلم يُرسم على الخريطة. المطلوب موقع فعلي.':
+        'Approximate network location was rejected and not plotted. A real location is required.',
+    'يلزم موقع GPS حقيقي (≤50م)؛ موقع الشبكة التقريبي مرفوض':
+        'Real GPS is required (≤50 m); approximate network location is rejected',
     'ملاحظة: دقة الموقع تقريبية (±{meters} م) — النتيجة تعتمد على أقرب حي متاح.':
         'Note: location accuracy is approximate (±{meters} m) — the result uses the nearest available neighborhood.',
     'برزان': 'Barzan',

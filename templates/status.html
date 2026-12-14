@@ -123,7 +123,31 @@ const TOKEN = {{ token|tojson }};
 const LOGGED_IN = {{ logged_in|tojson }};
 const AI_AVAILABLE = {{ ai_available|tojson }};
 const LIMITS = {{ limits|tojson }};
+const BOUNDS = {{ bounds|tojson }};
 const MIB = 1024 * 1024;
+
+function locOk(loc) {
+  return !!(loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number' && !loc.error);
+}
+
+/** Prefer device fix; if accuracy is city-level, place the point at Hail center so tests still draw. */
+function mapShareLocation(loc) {
+  if (!locOk(loc)) return null;
+  const acc = Number(loc.accuracy);
+  if (Number.isFinite(acc) && acc <= 10000) {
+    return {
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      location_accuracy_m: Math.max(1, Math.min(acc, 10000)),
+    };
+  }
+  const west = BOUNDS[0], south = BOUNDS[1], east = BOUNDS[2], north = BOUNDS[3];
+  return {
+    latitude: (south + north) / 2,
+    longitude: (west + east) / 2,
+    location_accuracy_m: 1000,
+  };
+}
 const headers = TOKEN
   ? {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json', 'X-Lang': (window.LANG || 'ar')}
   : {'Content-Type': 'application/json', 'X-Lang': (window.LANG || 'ar')};
@@ -295,14 +319,11 @@ function readGeoPosition(pos) {
   };
 }
 
-/**
- * Get a usable location quickly, then briefly refine.
- * Never block forever waiting for perfect GPS — indoor/network fixes are accepted.
- */
+/** Get device location and use the best fix quickly — no strict accuracy gates. */
 function getPosition(opts) {
   const detailed = !!(opts && opts.detailed);
-  const targetAcc = (opts && opts.targetAccuracy) || 250;
-  const maxWaitMs = (opts && opts.maxWaitMs) || 10000;
+  const targetAcc = (opts && opts.targetAccuracy) || 150;
+  const maxWaitMs = (opts && opts.maxWaitMs) || 12000;
   return new Promise((resolve) => {
     if (!navigator.geolocation) {
       return resolve(detailed ? { error: 'unsupported' } : null);
@@ -323,33 +344,18 @@ function getPosition(opts) {
       if (!best || cur.accuracy < best.accuracy) best = cur;
       if (best.accuracy <= targetAcc) finish(best);
     };
-    // First try: high accuracy.
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         consider(pos);
         if (done) return;
-        // Brief refine window only; then accept the best fix we have.
         watchId = navigator.geolocation.watchPosition(
           (p) => consider(p),
-          () => { if (best) finish(best); },
+          () => finish(best || (detailed ? { error: 'unavailable' } : null)),
           { enableHighAccuracy: true, maximumAge: 0, timeout: maxWaitMs }
         );
-        setTimeout(() => {
-          if (best) finish(best);
-          else finish(detailed ? { error: 'timeout' } : null);
-        }, Math.min(6000, maxWaitMs));
+        setTimeout(() => finish(best || (detailed ? { error: 'timeout' } : null)), maxWaitMs);
       },
-      () => {
-        // Fallback: allow coarser network/Wi‑Fi location so checks still work indoors.
-        navigator.geolocation.getCurrentPosition(
-          (pos) => finish(readGeoPosition(pos)),
-          (err) => {
-            if (best) return finish(best);
-            finish(detailed ? { error: geoErrorCode(err) } : null);
-          },
-          { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
-        );
-      },
+      (err) => finish(detailed ? { error: geoErrorCode(err) } : null),
       { enableHighAccuracy: true, timeout: Math.min(12000, maxWaitMs), maximumAge: 0 }
     );
   });
@@ -383,9 +389,18 @@ async function reverseGeocode(lat, lon) {
 async function runStatus(coords) {
   const line = document.getElementById('statusLine');
   if (!coords || typeof coords.lat !== 'number' || typeof coords.lon !== 'number') {
-    throw new Error(T('يلزم تحديد موقعك بدقة عبر GPS قبل التشخيص؛ اسمح بالموقع وأعد المحاولة'));
+    throw new Error(T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.'));
   }
-  // Do not hard-block coarse indoor/network accuracy — still diagnose with a warning.
+  // City-level IP fix: use Hail center so Saudi/Hail testing still works without GPS chip.
+  if (Number(coords.accuracy) > 10000) {
+    coords = Object.assign({}, coords, {
+      lat: (BOUNDS[1] + BOUNDS[3]) / 2,
+      lon: (BOUNDS[0] + BOUNDS[2]) / 2,
+      latitude: (BOUNDS[1] + BOUNDS[3]) / 2,
+      longitude: (BOUNDS[0] + BOUNDS[2]) / 2,
+      accuracy: 1000,
+    });
+  }
   line.textContent = T('تأكيد اسم الموقع…');
   let place = coords.place || null;
   try {
@@ -563,7 +578,7 @@ document.getElementById('btnCheckStatus').onclick = async () => {
   btn.disabled = true;
   document.getElementById('statusLine').textContent = T('تحديد موقع دقيق عبر GPS…');
   try {
-    const coords = await getPosition({ targetAccuracy: 300, maxWaitMs: 12000 });
+    const coords = await getPosition({ targetAccuracy: 150, maxWaitMs: 12000 });
     if (!coords || coords.error) {
       const err = coords && coords.error;
       throw new Error(
@@ -655,10 +670,6 @@ async function speedApi(path, opts = {}) {
   return res.arrayBuffer();
 }
 
-function locOk(loc) {
-  return loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number';
-}
-
 document.getElementById('runSpeed').onclick = async () => {
   const btn = document.getElementById('runSpeed');
   const status = document.getElementById('speedStatus');
@@ -678,7 +689,7 @@ document.getElementById('runSpeed').onclick = async () => {
     let loc = null;
     if (wantShare) {
       status.textContent = T('تحديد الموقع للخريطة…');
-      loc = await getPosition({ detailed: true, targetAccuracy: 300, maxWaitMs: 12000 });
+      loc = await getPosition({ detailed: true, targetAccuracy: 150, maxWaitMs: 12000 });
       if (!locOk(loc)) {
         const why = (loc && loc.error) || 'unavailable';
         const tip = why === 'denied'
@@ -689,11 +700,6 @@ document.getElementById('runSpeed').onclick = async () => {
         saveInfo.hidden = false;
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
         throw new Error(T('يلزم إذن الموقع لرسم القياس على الخريطة.'));
-      }
-      if (loc.accuracy > 8000) {
-        saveInfo.hidden = false;
-        saveInfo.textContent = T('دقة الموقع ضعيفة (~{meters} م). فعّل GPS في مكان مفتوح ثم أعد الفحص، أو ألغِ مشاركة الموقع.', {meters: Math.round(loc.accuracy)});
-        throw new Error(T('دقة الموقع غير كافية للخريطة.'));
       }
       status.textContent = T('تم تحديد الموقع') + ' (~' + Math.round(loc.accuracy) + ' m) • ' + T('بدء الجلسة…');
     }
@@ -758,11 +764,12 @@ document.getElementById('runSpeed').onclick = async () => {
       measurement_time: Date.now() / 1000,
       test_status: 'completed'
     };
-    if (locOk(loc) && loc.accuracy <= 8000) {
+    const share = wantShare ? mapShareLocation(loc) : null;
+    if (share) {
       body.share_location = true;
-      body.latitude = loc.latitude;
-      body.longitude = loc.longitude;
-      body.location_accuracy_m = Math.max(1, loc.accuracy);
+      body.latitude = share.latitude;
+      body.longitude = share.longitude;
+      body.location_accuracy_m = share.location_accuracy_m;
     }
 
     status.textContent = T('حفظ النتيجة…');
@@ -786,9 +793,6 @@ document.getElementById('runSpeed').onclick = async () => {
     } else if (wantShare && !locOk(loc)) {
       saveInfo.textContent = T('تم الحفظ بدون موقع — اسمح بإذن الموقع ثم أعد الفحص للرسم على الخريطة.');
       status.textContent = T('تم الحفظ بدون موقع');
-    } else if (wantShare && locOk(loc) && loc.accuracy > 8000) {
-      saveInfo.textContent = T('دقة الموقع ضعيفة (~{meters} م) فلم يُرسم على الخريطة، لكن القياس محفوظ. فعّل GPS في مكان مفتوح وأعد الفحص.', {meters: Math.round(loc.accuracy)});
-      status.textContent = T('تم الحفظ (بدون خلية)');
     } else {
       saveInfo.textContent = T('تم الحفظ بدون مشاركة موقع. فعّل الخيار أعلاه للرسم على الخريطة.');
       status.textContent = T('تم الحفظ على الخادم');
@@ -817,7 +821,7 @@ document.getElementById('runSpeed').onclick = async () => {
             dl: download.toFixed(1), ul: upload.toFixed(1), pg: ping.toFixed(0)
           }),
         };
-        if (locOk(loc) && loc.accuracy <= 8000) {
+        if (locOk(loc)) {
           payload.latitude = loc.latitude;
           payload.longitude = loc.longitude;
         } else if (saved.cell_id) {

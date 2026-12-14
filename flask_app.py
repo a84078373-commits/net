@@ -1360,7 +1360,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         if location_accuracy_m is not None:
             try:
                 location_accuracy_m = float(location_accuracy_m)
-                if not (0 < location_accuracy_m <= 10000) or not math.isfinite(
+                if not (0 < location_accuracy_m <= 100000) or not math.isfinite(
                     location_accuracy_m
                 ):
                     raise ValueError()
@@ -1421,9 +1421,8 @@ def create_app(settings: Settings | None = None) -> Flask:
         if share_location:
             if latitude is None or longitude is None or location_accuracy_m is None:
                 raise _ApiError(422, 'مشاركة الخريطة تحتاج موافقة وموقعًا ودقة معلومين')
-            # Worldwide cells allowed for testing; Hail remains the default map view only.
-            # Cells are ~1 km; allow coarse network/Wi‑Fi fixes (common indoors ~1–5 km).
-            if location_accuracy_m > 8000:
+            # Worldwide cells; Hail is the default map view only.
+            if not (0 < location_accuracy_m <= 100000) or not math.isfinite(location_accuracy_m):
                 raise _ApiError(
                     422, 'دقة الموقع غير كافية لتصنيف خلية؛ يمكنك الحفظ دون مشاركة'
                 )
