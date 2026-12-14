@@ -1402,7 +1402,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         if (
             s['download'] != download_bytes
             or s['upload'] != upload_bytes
-            or s['ping'] < 7
+            or s['ping'] < 3
         ):
             raise _ApiError(422, 'لا تتطابق النتيجة مع نقل البيانات على الخادم')
         for rate, byte_count, seconds in [
