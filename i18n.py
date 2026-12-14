@@ -639,6 +639,12 @@ EN: dict[str, str] = {
     'افتح موقعك الدقيق على الخريطة': 'Open your exact location on the map',
     'موقع فحصك الدقيق': 'Your exact test location',
     'موقعك الحالي': 'Your current location',
+    'موقعك هنا': 'Your location here',
+    'اضغط لعرض موقعك على الخريطة': 'Tap to show your location on the map',
+    'تثبيت نقطة الموقع': 'Pin your location',
+    'تثبيت نقطة الموقع…': 'Pinning your location…',
+    'جاري تثبيت نقطة موقعك…': 'Pinning your GPS point…',
+    'تحليل الشبكة في موقعك': 'Analyze network at your location',
     'جاري تحديد موقع دقيق…': 'Getting a precise location…',
     'تعذر الحصول على GPS الدقيق. فعّل الموقع الدقيق من الجوال وفي مكان مفتوح.':
         'Could not get precise GPS. Enable precise location on your phone outdoors.',

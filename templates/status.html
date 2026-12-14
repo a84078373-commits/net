@@ -34,8 +34,8 @@
       </div>
       <ul class="analysis-checklist" id="analysisChecklist">
         <li data-step="locate"><span class="analysis-dot"></span><span>{{ _('تحديد الموقع') }}</span></li>
-        <li data-step="place"><span class="analysis-dot"></span><span>{{ _('تعرّف على اسم الموقع') }}</span></li>
-        <li data-step="network"><span class="analysis-dot"></span><span>{{ _('تحليل الشبكة في الحي') }}</span></li>
+        <li data-step="place"><span class="analysis-dot"></span><span>{{ _('تثبيت نقطة الموقع') }}</span></li>
+        <li data-step="network"><span class="analysis-dot"></span><span>{{ _('تحليل الشبكة في موقعك') }}</span></li>
         <li data-step="ai"><span class="analysis-dot"></span><span>{{ _('إعداد التقرير الذكي') }}</span></li>
         <li data-step="done"><span class="analysis-dot"></span><span>{{ _('عرض النتيجة') }}</span></li>
       </ul>
@@ -218,12 +218,34 @@ function rememberExactMapPoint(lat, lon, accuracy) {
   } catch (_) {}
 }
 
-function mapLinkWithExactPoint(lat, lon) {
+function mapLinkWithExactPoint(lat, lon, accuracy) {
   const base = {{ url_for('web_map')|tojson }};
-  return (
+  let href =
     base +
     '?focus=mine&lat=' + encodeURIComponent(Number(lat).toFixed(6)) +
-    '&lon=' + encodeURIComponent(Number(lon).toFixed(6))
+    '&lon=' + encodeURIComponent(Number(lon).toFixed(6));
+  if (accuracy != null && Number.isFinite(Number(accuracy))) {
+    href += '&accuracy=' + encodeURIComponent(Math.round(Number(accuracy)));
+  }
+  return href;
+}
+
+/** Show the GPS point itself — never invent a city/neighborhood name from OSM. */
+function locationPinLabel(lat, lon, accuracy) {
+  const acc = accuracy != null && Number.isFinite(Number(accuracy))
+    ? (' · ±' + Math.round(Number(accuracy)) + ' m')
+    : '';
+  return T('موقعك هنا') + acc;
+}
+
+function locationPinHtml(lat, lon, accuracy) {
+  const href = mapLinkWithExactPoint(lat, lon, accuracy);
+  const acc = accuracy != null && Number.isFinite(Number(accuracy))
+    ? (' <span class="muted">· ±' + Math.round(Number(accuracy)) + ' m</span>')
+    : '';
+  return (
+    '<a class="loc-pin-link" href="' + href + '">' + escHtml(T('موقعك هنا')) + '</a>' + acc +
+    '<br><small dir="ltr">' + Number(lat).toFixed(5) + ', ' + Number(lon).toFixed(5) + '</small>'
   );
 }
 const headers = TOKEN
@@ -465,50 +487,6 @@ function getPosition(opts) {
   });
 }
 
-async function reverseGeocode(lat, lon) {
-  try {
-    const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' +
-      encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon) +
-      '&zoom=18&addressdetails=1&accept-language=' + encodeURIComponent(window.LANG || 'ar');
-    const res = await fetch(url, {
-      headers: { 'Accept': 'application/json' },
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const a = data.address || {};
-    const neighborhood =
-      a.neighbourhood || a.suburb || a.quarter || a.residential ||
-      a.hamlet || a.village || a.city_district || a.district || a.borough;
-    const city = a.city || a.town || a.municipality || a.county;
-    const state = a.state || a.region;
-    const parts = [neighborhood, city, state].filter(Boolean);
-    const uniq = [];
-    parts.forEach((p) => { if (!uniq.includes(p)) uniq.push(p); });
-    if (uniq.length) return uniq.slice(0, 3).join('، ');
-    // Last resort: shorten display_name (still the real place, not a project label).
-    if (data.display_name) {
-      return String(data.display_name).split(',').slice(0, 3).map((s) => s.trim()).filter(Boolean).join('، ');
-    }
-    return null;
-  } catch (_) {
-    return null;
-  }
-}
-
-/** Always resolve the real place name for the device coordinates. */
-async function resolveRealPlaceName(lat, lon) {
-  try {
-    const named = await Promise.race([
-      reverseGeocode(lat, lon),
-      new Promise((resolve) => setTimeout(() => resolve(null), 4500)),
-    ]);
-    if (named) return named;
-  } catch (_) {}
-  return (
-    Number(lat).toFixed(5) + '، ' + Number(lon).toFixed(5)
-  );
-}
-
 const LiveModal = {
   root: null,
   stageEl: null,
@@ -553,7 +531,11 @@ const LiveModal = {
   },
   setPlace(name) {
     if (!this.placeEl) return;
-    this.placeEl.textContent = name || T('موقع غير مسمى');
+    this.placeEl.textContent = name || T('موقعك هنا');
+  },
+  setPlaceHtml(html) {
+    if (!this.placeEl) return;
+    this.placeEl.innerHTML = html || escHtml(T('موقعك هنا'));
   },
   finish(msg) {
     if (!this.root) return;
@@ -584,8 +566,8 @@ const AnalysisTheater = {
       title: T('جاري الفحص والتحليل'),
       steps: [
         { id: 'locate', label: T('تحديد الموقع'), active: T('جاري تحديد موقعك…') },
-        { id: 'place', label: T('تعرّف على اسم الموقع'), active: T('جاري التعرّف على اسم الموقع…') },
-        { id: 'network', label: T('تحليل الشبكة في الحي'), active: T('جاري تحليل الشبكة في موقعك…') },
+        { id: 'place', label: T('تثبيت نقطة الموقع'), active: T('جاري تثبيت نقطة موقعك…') },
+        { id: 'network', label: T('تحليل الشبكة في موقعك'), active: T('جاري تحليل الشبكة في موقعك…') },
         { id: 'ai', label: T('إعداد التقرير الذكي'), active: T('جاري إعداد التقرير الذكي…') },
         { id: 'done', label: T('عرض النتيجة'), active: T('اكتمل التحليل') },
       ],
@@ -597,6 +579,7 @@ const AnalysisTheater = {
   },
   setStep(step, stageText, pct) { LiveModal.setStep(step, stageText, pct); },
   setPlace(name) { LiveModal.setPlace(name); },
+  setPlaceHtml(html) { LiveModal.setPlaceHtml(html); },
   finish() { LiveModal.finish(T('اكتمل التحليل')); },
   fail(msg) { LiveModal.fail(msg); },
   hideSoon() { LiveModal.hideSoon(850); },
@@ -615,25 +598,24 @@ async function runStatus(coords) {
     longitude: fixed.longitude,
     accuracy: fixed.accuracy,
   });
-  AnalysisTheater.setStep('place', T('جاري التعرّف على اسم الموقع…'), 28);
-  line.textContent = T('تأكيد اسم الموقع…');
-  const place = await resolveRealPlaceName(coords.lat, coords.lon);
+  AnalysisTheater.setStep('place', T('جاري تثبيت نقطة موقعك…'), 28);
+  line.textContent = T('تثبيت نقطة الموقع…');
+  const place = T('موقعك هنا');
   coords.place = place;
-  AnalysisTheater.setPlace(place);
+  rememberExactMapPoint(coords.lat, coords.lon, coords.accuracy);
+  AnalysisTheater.setPlaceHtml(locationPinHtml(coords.lat, coords.lon, coords.accuracy));
   AnalysisTheater.setStep('network', T('جاري تحليل الشبكة في موقعك…'), 55);
   line.textContent = T('جاري التحليل…') +
     (coords.accuracy != null ? ' · ±' + Math.round(coords.accuracy) + ' m' : '');
   let url = '/api/my-network-status?lat=' + encodeURIComponent(coords.lat) +
     '&lon=' + encodeURIComponent(coords.lon);
   if (coords.accuracy != null) url += '&accuracy=' + encodeURIComponent(coords.accuracy);
-  if (coords.place) url += '&place=' + encodeURIComponent(coords.place);
+  url += '&place=' + encodeURIComponent(place);
   const res = await fetch(url, { headers, credentials: 'same-origin' });
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || T('تعذر الفحص'));
   lastStatus = data;
-  AnalysisTheater.setPlace(
-    (data.location && data.location.place) || place
-  );
+  AnalysisTheater.setPlaceHtml(locationPinHtml(coords.lat, coords.lon, coords.accuracy));
   AnalysisTheater.setStep('ai', T('جاري إعداد التقرير الذكي…'), 78);
   const ui = VERDICT_UI[data.verdict] || VERDICT_UI.unclear;
   const box = document.getElementById('statusResult');
@@ -652,16 +634,13 @@ async function runStatus(coords) {
   document.getElementById('verdictDetail').textContent = detail;
   const loc = data.location || {};
   const area = data.area || {};
-  const placeLabel = loc.place || loc.sector || '—';
-  const accTxt = loc.accuracy_m != null ? ('±' + Math.round(loc.accuracy_m) + ' m') : '—';
-  const coordTxt = (loc.lat != null && loc.lon != null)
-    ? (Number(loc.lat).toFixed(5) + ', ' + Number(loc.lon).toFixed(5))
-    : '—';
+  const pinLat = loc.lat != null ? loc.lat : coords.lat;
+  const pinLon = loc.lon != null ? loc.lon : coords.lon;
+  const pinAcc = loc.accuracy_m != null ? loc.accuracy_m : coords.accuracy;
+  const accTxt = pinAcc != null ? ('±' + Math.round(pinAcc) + ' m') : '—';
   document.getElementById('statusMeta').innerHTML =
-    `<span>${T('الموقع')}: <b>${placeLabel}</b></span>` +
-    `<span>${T('القطاع')}: <b>${loc.sector || '—'}</b></span>` +
+    `<span>${T('الموقع')}: ${locationPinHtml(pinLat, pinLon, pinAcc)}</span>` +
     `<span>${T('دقة GPS')}: <b>${accTxt}</b></span>` +
-    `<span>${T('الإحداثيات')}: <b dir="ltr">${coordTxt}</b></span>` +
     `<span>${T('خلية')}: <b>${loc.cell_id || '—'}</b></span>` +
     `<span>${T('عينات الحي')}: <b>${area.samples_7d ?? 0}</b></span>` +
     (area.avg_download_mbps != null ? `<span>↓ <b>${area.avg_download_mbps}</b> Mbps</span>` : '') +
@@ -716,10 +695,12 @@ function localStatusAnalysis(data) {
 
 async function analyzeStatusWithAi(data) {
   const loc = data.location || {};
-  const placeName = loc.place || loc.sector || '';
+  const placeName = (loc.lat != null && loc.lon != null)
+    ? locationPinLabel(loc.lat, loc.lon, loc.accuracy_m)
+    : T('موقعك هنا');
   const base = {
     title: T('تحليل فحص الشبكة'),
-    sub: placeName ? (T('الموقع') + ': ' + placeName) : T('تقرير ذكي بعد تشخيص موقعك'),
+    sub: T('الموقع') + ': ' + placeName,
     badge: T('بعد فحص الموقع'),
     place: placeName,
   };
@@ -752,8 +733,7 @@ async function analyzeStatusWithAi(data) {
       T('التقييم العام') + ': ' + ui.label + '\n' +
       (data.headline || '') + '\n' +
       (data.detail || '') + '\n' +
-      T('الموقع') + ': ' + (loc.place || loc.sector || '—') + '\n' +
-      T('القطاع') + ': ' + (loc.sector || '—') + '\n' +
+      T('الموقع') + ': ' + T('موقعك هنا') + '\n' +
       (loc.lat != null ? (T('الإحداثيات') + ': ' + loc.lat + ', ' + loc.lon + '\n') : '') +
       (loc.accuracy_m != null ? (T('دقة GPS') + ': ±' + Math.round(loc.accuracy_m) + ' m\n') : '') +
       T('خلية') + ': ' + (loc.cell_id || '—') + '\n' +
@@ -955,9 +935,8 @@ document.getElementById('runSpeed').onclick = async () => {
       }
       loc = Object.assign({}, loc, real);
       rememberExactMapPoint(loc.latitude, loc.longitude, loc.accuracy);
-      LiveModal.setStep('locate', T('جاري التعرّف على اسم الموقع…'), 14);
-      placeName = await resolveRealPlaceName(loc.latitude, loc.longitude);
-      LiveModal.setPlace(placeName + ' · ±' + Math.round(loc.accuracy) + ' m');
+      placeName = locationPinLabel(loc.latitude, loc.longitude, loc.accuracy);
+      LiveModal.setPlaceHtml(locationPinHtml(loc.latitude, loc.longitude, loc.accuracy));
       status.textContent = T('تم تحديد الموقع') + ' · ±' + Math.round(loc.accuracy) + ' m • ' + T('بدء الجلسة…');
     } else {
       LiveModal.setPlace(T('بدون مشاركة موقع'));
@@ -1052,12 +1031,19 @@ document.getElementById('runSpeed').onclick = async () => {
     document.getElementById('pg').textContent = ping.toFixed(0);
 
     saveInfo.hidden = false;
-    if (saved.shared) {
-      const mapHref = locOk(loc)
-        ? mapLinkWithExactPoint(loc.latitude, loc.longitude)
-        : ({{ url_for('web_map')|tojson }} + '?focus=mine');
-      saveInfo.innerHTML = T('تم الرسم على الخريطة (خلية {cell}).', {cell: saved.cell_id || ''}) +
-        ' <a href="' + mapHref + '">' + T('افتح موقعك الدقيق على الخريطة') + '</a>';
+    if (saved.shared && locOk(loc)) {
+      const mapHref = mapLinkWithExactPoint(loc.latitude, loc.longitude, loc.accuracy);
+      saveInfo.innerHTML =
+        '<div class="loc-pin-card">' +
+          '<strong>' + escHtml(T('موقعك هنا')) + '</strong>' +
+          '<p class="muted" style="margin:0.35rem 0">' +
+            escHtml(T('تم الرسم على الخريطة (خلية {cell}).', {cell: saved.cell_id || ''})) +
+            ' · ±' + Math.round(loc.accuracy) + ' m' +
+          '</p>' +
+          '<a class="primary loc-pin-btn" href="' + mapHref + '">' +
+            escHtml(T('اضغط لعرض موقعك على الخريطة')) +
+          '</a>' +
+        '</div>';
       status.textContent = T('تم الحفظ على الخادم ورُسم على الخريطة');
     } else if (wantShare && !locOk(loc)) {
       saveInfo.textContent = T('تم الحفظ بدون موقع — اسمح بإذن الموقع ثم أعد الفحص للرسم على الخريطة.');
@@ -1115,9 +1101,11 @@ document.getElementById('runSpeed').onclick = async () => {
     LiveModal.hideSoon(500);
     openAiModal({
       title: T('تحليل فحص السرعة'),
-      sub: placeName ? (T('الموقع') + ': ' + placeName) : T('تقرير ذكي مبني على قياسك الحقيقي عبر الخادم'),
+      sub: placeName
+        ? (T('الموقع') + ': ' + placeName)
+        : T('تقرير ذكي مبني على قياسك الحقيقي عبر الخادم'),
       badge: T('بعد الفحص'),
-      place: placeName,
+      place: placeName || '',
       metrics: metricPack,
       loading: true,
     });

@@ -2102,6 +2102,25 @@ button,
   font-size: 0.86rem;
   color: var(--muted);
 }
+.loc-pin-link {
+  color: var(--accent, #1bced8);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.loc-pin-link:hover { opacity: 0.9; }
+.loc-pin-card {
+  margin-top: 0.35rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.9rem;
+  background: rgba(27, 206, 216, 0.08);
+  border: 1px solid rgba(27, 206, 216, 0.22);
+}
+.loc-pin-card .loc-pin-btn {
+  display: inline-flex;
+  margin-top: 0.45rem;
+  text-decoration: none;
+}
 .status-work {
   border-radius: 0.85rem;
   padding: 0.75rem 0.9rem;
@@ -3257,9 +3276,12 @@ body.live-modal-open { overflow: hidden; }
   margin: 0.35rem 0 0;
   color: rgba(255, 255, 255, 0.78);
   font-size: 0.92rem;
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.analysis-place .loc-pin-link {
+  color: #7ef0e4;
 }
 .analysis-pct {
   margin: 0.45rem 0 0;

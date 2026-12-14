@@ -599,8 +599,8 @@ function plotExactLocation(lat, lon, accuracy, labelText) {
     fillColor: '#1bced8',
     fillOpacity: 0.95,
   }).bindPopup(
-    (labelText || T('موقعك الحالي')) + '<br><small dir="ltr">±' + Math.round(accuracy) + ' m<br>' +
-    lat.toFixed(6) + ', ' + lon.toFixed(6) + '</small>'
+    '<strong>' + (labelText || T('موقعك هنا')) + '</strong><br><small dir="ltr">±' +
+    Math.round(accuracy) + ' m<br>' + lat.toFixed(6) + ', ' + lon.toFixed(6) + '</small>'
   ).addTo(map).openPopup();
   if (accuracy <= 1000) {
     L.circle([lat, lon], {
@@ -614,12 +614,13 @@ function plotExactLocation(lat, lon, accuracy, labelText) {
   }
 }
 
-// Restore exact point from speed-test / URL (?lat=&lon=).
+// Restore exact point from speed-test / URL (?lat=&lon=&accuracy=).
 (function showSavedExactPoint() {
   const q = new URLSearchParams(location.search);
   let lat = parseFloat(q.get('lat'));
   let lon = parseFloat(q.get('lon'));
-  let accuracy = 40;
+  let accuracy = parseFloat(q.get('accuracy'));
+  if (!Number.isFinite(accuracy) || accuracy <= 0) accuracy = 40;
   if (!(Number.isFinite(lat) && Number.isFinite(lon))) {
     try {
       const saved = JSON.parse(sessionStorage.getItem('smartcare_exact_fix') || 'null');
@@ -631,7 +632,7 @@ function plotExactLocation(lat, lon, accuracy, labelText) {
     } catch (_) {}
   }
   if (Number.isFinite(lat) && Number.isFinite(lon)) {
-    setTimeout(() => plotExactLocation(lat, lon, accuracy, T('موقع فحصك الدقيق')), 350);
+    setTimeout(() => plotExactLocation(lat, lon, accuracy, T('موقعك هنا')), 350);
   }
 })();
 
@@ -664,7 +665,7 @@ document.getElementById('btnLocate').onclick = () => {
       restoreBtn();
       return;
     }
-    plotExactLocation(fix.lat, fix.lon, fix.accuracy, T('موقعك الحالي'));
+    plotExactLocation(fix.lat, fix.lon, fix.accuracy, T('موقعك هنا'));
     try {
       sessionStorage.setItem(
         'smartcare_exact_fix',
