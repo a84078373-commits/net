@@ -90,11 +90,21 @@ def describe_location(
     accuracy_m: float | None = None,
     place_hint: str | None = None,
 ) -> dict[str, Any]:
-    """Build a precise location payload for status / map APIs."""
+    """Build a precise location payload for status / map APIs.
+
+    Prefer the client reverse-geocoded place_hint (real OSM name). Never invent
+    quadrant labels like «شرق حائل» as the primary place name.
+    """
     district, dist_m = nearest_hail_district(lat, lon)
     inside = in_hail_bounds(lat, lon)
     sector = sector_label_precise(lat, lon)
-    place = (place_hint or '').strip() or sector
+    hint = (place_hint or '').strip()
+    if hint:
+        place = hint
+    elif district and dist_m is not None and dist_m <= 1200 and inside:
+        place = district
+    else:
+        place = f'{round(lat, 5)}, {round(lon, 5)}'
     return {
         'lat': round(lat, 6),
         'lon': round(lon, 6),

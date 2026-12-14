@@ -170,62 +170,32 @@ function locOk(loc) {
   return !!(loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number' && !loc.error);
 }
 
-function hailCenter() {
-  // Official central Hail anchor (not a random neighborhood like "حي السلام").
-  return {
-    latitude: 27.5114,
-    longitude: 41.7208,
-    lat: 27.5114,
-    lon: 41.7208,
-    location_accuracy_m: 800,
-    accuracy: 800,
-  };
-}
-
 function inHailBounds(lat, lon) {
   return lon >= BOUNDS[0] && lon <= BOUNDS[2] && lat >= BOUNDS[1] && lat <= BOUNDS[3];
 }
 
-/**
- * Use the exact GPS point whenever it is precise.
- * Only replace city-level IP guesses (e.g. Madinah ±500km) with Hail center.
- */
-function preferHailLocation(loc) {
-  if (!locOk(loc)) return null;
-  const acc = Number(loc.accuracy) || 99999;
-  const inside = inHailBounds(loc.latitude, loc.longitude);
-  const precise = acc <= 150;
-  const usable = acc <= 2000;
-  // Exact point: good GPS inside/near Hail.
-  if (inside && usable) {
-    return {
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-      lat: loc.latitude,
-      lon: loc.longitude,
-      location_accuracy_m: Math.max(1, Math.min(acc, 2000)),
-      accuracy: Math.max(1, Math.min(acc, 2000)),
-      exact: true,
-    };
+/** Keep the device's real coordinates — never snap to a fake Hail center. */
+function realLocation(loc) {
+  if (!locOk(loc) && !(loc && typeof loc.lat === 'number' && typeof loc.lon === 'number')) {
+    return null;
   }
-  // High-precision GPS slightly outside padded bounds — still keep the real point.
-  if (precise) {
-    return {
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-      lat: loc.latitude,
-      lon: loc.longitude,
-      location_accuracy_m: Math.max(1, acc),
-      accuracy: Math.max(1, acc),
-      exact: true,
-    };
-  }
-  // Coarse network/IP city guess — keep project view on Hail.
-  return Object.assign(hailCenter(), { exact: false });
+  const lat = Number(loc.latitude != null ? loc.latitude : loc.lat);
+  const lon = Number(loc.longitude != null ? loc.longitude : loc.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const acc = Math.max(1, Number(loc.accuracy) || Number(loc.location_accuracy_m) || 99999);
+  return {
+    latitude: lat,
+    longitude: lon,
+    lat,
+    lon,
+    location_accuracy_m: acc,
+    accuracy: acc,
+    exact: acc <= 2000,
+  };
 }
 
 function mapShareLocation(loc) {
-  const fixed = preferHailLocation(loc);
+  const fixed = realLocation(loc);
   if (!fixed) return null;
   return {
     latitude: fixed.latitude,
@@ -499,25 +469,44 @@ async function reverseGeocode(lat, lon) {
   try {
     const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' +
       encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon) +
-      '&zoom=16&addressdetails=1&accept-language=' + encodeURIComponent(window.LANG || 'ar');
+      '&zoom=18&addressdetails=1&accept-language=' + encodeURIComponent(window.LANG || 'ar');
     const res = await fetch(url, {
       headers: { 'Accept': 'application/json' },
     });
     if (!res.ok) return null;
     const data = await res.json();
     const a = data.address || {};
-    const parts = [
-      a.neighbourhood || a.suburb || a.quarter || a.residential || a.village,
-      a.city_district || a.district || a.town || a.city || a.municipality,
-      a.state || a.region,
-      a.country,
-    ].filter(Boolean);
+    const neighborhood =
+      a.neighbourhood || a.suburb || a.quarter || a.residential ||
+      a.hamlet || a.village || a.city_district || a.district || a.borough;
+    const city = a.city || a.town || a.municipality || a.county;
+    const state = a.state || a.region;
+    const parts = [neighborhood, city, state].filter(Boolean);
     const uniq = [];
     parts.forEach((p) => { if (!uniq.includes(p)) uniq.push(p); });
-    return uniq.slice(0, 3).join('، ') || data.display_name || null;
+    if (uniq.length) return uniq.slice(0, 3).join('، ');
+    // Last resort: shorten display_name (still the real place, not a project label).
+    if (data.display_name) {
+      return String(data.display_name).split(',').slice(0, 3).map((s) => s.trim()).filter(Boolean).join('، ');
+    }
+    return null;
   } catch (_) {
     return null;
   }
+}
+
+/** Always resolve the real place name for the device coordinates. */
+async function resolveRealPlaceName(lat, lon) {
+  try {
+    const named = await Promise.race([
+      reverseGeocode(lat, lon),
+      new Promise((resolve) => setTimeout(() => resolve(null), 4500)),
+    ]);
+    if (named) return named;
+  } catch (_) {}
+  return (
+    Number(lat).toFixed(5) + '، ' + Number(lon).toFixed(5)
+  );
 }
 
 const LiveModal = {
@@ -615,15 +604,10 @@ const AnalysisTheater = {
 
 async function runStatus(coords) {
   const line = document.getElementById('statusLine');
-  if (!coords || typeof coords.lat !== 'number' || typeof coords.lon !== 'number') {
+  const fixed = realLocation(coords);
+  if (!fixed) {
     throw new Error(T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.'));
   }
-  // Always keep diagnosis on Hail (reject Medina/IP city guesses).
-  const fixed = preferHailLocation({
-    latitude: coords.lat,
-    longitude: coords.lon,
-    accuracy: coords.accuracy,
-  }) || hailCenter();
   coords = Object.assign({}, coords, {
     lat: fixed.lat,
     lon: fixed.lon,
@@ -633,18 +617,7 @@ async function runStatus(coords) {
   });
   AnalysisTheater.setStep('place', T('جاري التعرّف على اسم الموقع…'), 28);
   line.textContent = T('تأكيد اسم الموقع…');
-  // Approximate/fallback fix: keep a neutral Hail label (not a fixed neighborhood for everyone).
-  let place = fixed.exact ? null : T('وسط حائل');
-  if (fixed.exact) {
-    try {
-      const named = await Promise.race([
-        reverseGeocode(coords.lat, coords.lon),
-        new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
-      ]);
-      if (named && /حائل|Hail/i.test(named)) place = named;
-    } catch (_) {}
-  }
-  place = place || T('وسط حائل');
+  const place = await resolveRealPlaceName(coords.lat, coords.lon);
   coords.place = place;
   AnalysisTheater.setPlace(place);
   AnalysisTheater.setStep('network', T('جاري تحليل الشبكة في موقعك…'), 55);
@@ -658,7 +631,9 @@ async function runStatus(coords) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || T('تعذر الفحص'));
   lastStatus = data;
-  AnalysisTheater.setPlace((data.location && (data.location.place || data.location.sector)) || place || T('حائل'));
+  AnalysisTheater.setPlace(
+    (data.location && data.location.place) || place
+  );
   AnalysisTheater.setStep('ai', T('جاري إعداد التقرير الذكي…'), 78);
   const ui = VERDICT_UI[data.verdict] || VERDICT_UI.unclear;
   const box = document.getElementById('statusResult');
@@ -839,11 +814,15 @@ document.getElementById('btnCheckStatus').onclick = async () => {
             : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.')
       );
     }
-    rememberExactMapPoint(coords.lat, coords.lon, coords.accuracy);
+    const fixed = realLocation(coords);
+    if (!fixed) {
+      throw new Error(T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.'));
+    }
+    rememberExactMapPoint(fixed.lat, fixed.lon, fixed.accuracy);
     AnalysisTheater.setStep('locate', T('تم رصد الموقع'), 18);
     document.getElementById('statusLine').textContent =
-      T('تم تحديد الموقع') + ' (~' + Math.round(coords.accuracy) + ' m)';
-    await runStatus(coords);
+      T('تم تحديد الموقع') + ' (~' + Math.round(fixed.accuracy) + ' m)';
+    await runStatus(fixed);
     document.getElementById('statusLine').textContent = T('تم التحليل') + ' • ' + T('جارٍ التحليل الذكي…');
     await analyzeStatusWithAi(lastStatus);
     document.getElementById('statusLine').textContent = T('تم التحليل');
@@ -970,24 +949,15 @@ document.getElementById('runSpeed').onclick = async () => {
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
         throw new Error(T('يلزم إذن الموقع لرسم القياس على الخريطة.'));
       }
-      const hailLoc = preferHailLocation(loc) || hailCenter();
-      loc = Object.assign({}, loc, {
-        latitude: hailLoc.latitude,
-        longitude: hailLoc.longitude,
-        accuracy: hailLoc.accuracy,
-      });
-      rememberExactMapPoint(loc.latitude, loc.longitude, loc.accuracy);
-      // Only reverse-geocode exact GPS. Approximate snaps must not invent one neighborhood for all users.
-      placeName = hailLoc.exact ? T('موقعك الحالي') : T('وسط حائل');
-      LiveModal.setPlace(placeName + ' · ±' + Math.round(loc.accuracy) + ' m');
-      if (hailLoc.exact) {
-        reverseGeocode(loc.latitude, loc.longitude).then((name) => {
-          if (name && /حائل|Hail/i.test(name)) {
-            placeName = name;
-            LiveModal.setPlace(name + ' · ±' + Math.round(loc.accuracy) + ' m');
-          }
-        }).catch(() => {});
+      const real = realLocation(loc);
+      if (!real) {
+        throw new Error(T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.'));
       }
+      loc = Object.assign({}, loc, real);
+      rememberExactMapPoint(loc.latitude, loc.longitude, loc.accuracy);
+      LiveModal.setStep('locate', T('جاري التعرّف على اسم الموقع…'), 14);
+      placeName = await resolveRealPlaceName(loc.latitude, loc.longitude);
+      LiveModal.setPlace(placeName + ' · ±' + Math.round(loc.accuracy) + ' m');
       status.textContent = T('تم تحديد الموقع') + ' · ±' + Math.round(loc.accuracy) + ' m • ' + T('بدء الجلسة…');
     } else {
       LiveModal.setPlace(T('بدون مشاركة موقع'));

@@ -2146,12 +2146,15 @@ def create_app(settings: Settings | None = None) -> Flask:
             )
         else:
             loc_info['sector'] = tr(sector_raw)
+        # Keep the real reverse-geocoded name when provided; never replace it
+        # with synthetic quadrant labels (وسط/شرق/غرب حائل).
         if place_hint:
             loc_info['place'] = place_hint
-        elif loc_info.get('district'):
-            loc_info['place'] = tr(loc_info['district'])
-        else:
-            loc_info['place'] = loc_info['sector']
+        elif not loc_info.get('place'):
+            if loc_info.get('district'):
+                loc_info['place'] = tr(loc_info['district'])
+            else:
+                loc_info['place'] = f'{round(lat, 5)}, {round(lon, 5)}'
         if loc_info.get('district'):
             loc_info['district'] = tr(loc_info['district'])
         loc_info['coarse'] = bool(
