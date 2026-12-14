@@ -865,10 +865,10 @@ def create_app(settings: Settings | None = None) -> Flask:
                     else tr('لم يُضبط خادم قياس عام عبر HTTPS؛ اختبار الإنترنت غير متاح'),
                     'server_id': cfg.public_origin
                     or ('http://localhost:8765' if local_speed else 'unconfigured'),
-                    'max_bytes': 64 * MIB,
+                    'max_bytes': 16 * MIB,
                     'max_seconds': 90,
-                    'phase_max_bytes': 32 * MIB,
-                    'target_seconds': 6,
+                    'phase_max_bytes': 8 * MIB,
+                    'target_seconds': 0.8,
                     'min_phase_seconds': min_phase_seconds,
                 },
                 'ai': {
@@ -1330,8 +1330,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             and 0 < ping_ms <= 10000
             and min_phase_seconds <= download_seconds <= 90
             and min_phase_seconds <= upload_seconds <= 90
-            and 4 * MIB <= download_bytes <= 32 * MIB
-            and 4 * MIB <= upload_bytes <= 32 * MIB
+            and 1 * MIB <= download_bytes <= 32 * MIB
+            and 1 * MIB <= upload_bytes <= 32 * MIB
             and connection_type in CONN_TYPES
             and connection_source in ('os_interface', 'unavailable')
             and test_status == 'completed'
@@ -3138,9 +3138,9 @@ def create_app(settings: Settings | None = None) -> Flask:
             speed_available=available,
             ai_available=bool(get_active_ai_key()),
             limits={
-                'phase_max_bytes': 32 * MIB,
-                'min_bytes': 4 * MIB,
-                'target_seconds': 6,
+                'phase_max_bytes': 8 * MIB,
+                'min_bytes': 1 * MIB,
+                'target_seconds': 0.8,
                 'min_phase_seconds': min_phase_seconds,
             },
         )

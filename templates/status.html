@@ -880,7 +880,7 @@ document.getElementById('runSpeed').onclick = async () => {
     if (wantShare) {
       LiveModal.setStep('locate', T('جاري تحديد موقعك…'), 10);
       status.textContent = T('تحديد الموقع للخريطة…');
-      loc = await getPosition({ detailed: true, targetAccuracy: 150, maxWaitMs: 12000 });
+      loc = await getPosition({ detailed: true, targetAccuracy: 2500, maxWaitMs: 2500 });
       if (!locOk(loc)) {
         const why = (loc && loc.error) || 'unavailable';
         const tip = why === 'denied'
@@ -892,13 +892,14 @@ document.getElementById('runSpeed').onclick = async () => {
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
         throw new Error(T('يلزم إذن الموقع لرسم القياس على الخريطة.'));
       }
-      try {
-        placeName = await Promise.race([
-          reverseGeocode(loc.latitude, loc.longitude),
-          new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
-        ]) || '';
-      } catch (_) { placeName = ''; }
-      LiveModal.setPlace(placeName || T('حائل'));
+      LiveModal.setPlace(T('حائل'));
+      // Resolve place name in the background — do not block the speed test.
+      reverseGeocode(loc.latitude, loc.longitude).then((name) => {
+        if (name) {
+          placeName = name;
+          LiveModal.setPlace(name);
+        }
+      }).catch(() => {});
       status.textContent = T('تم تحديد الموقع') + ' (~' + Math.round(loc.accuracy) + ' m) • ' + T('بدء الجلسة…');
     } else {
       LiveModal.setPlace(T('بدون مشاركة موقع'));
@@ -911,13 +912,16 @@ document.getElementById('runSpeed').onclick = async () => {
     LiveModal.setStep('ping', T('قياس البنق…'), 28);
     status.textContent = T('قياس البنق…');
     const pings = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 3; i++) {
       const t0 = performance.now();
       await speedApi('/api/speed/ping', {headers: h});
       pings.push(performance.now() - t0);
     }
-    const ping = pings.slice(1).reduce((a,b)=>a+b,0) / (pings.length - 1);
-    const payload = new Uint8Array(2 * MIB);
+    const ping = pings.length > 1
+      ? pings.slice(1).reduce((a,b)=>a+b,0) / (pings.length - 1)
+      : pings[0];
+    const chunkBytes = Math.min(MIB, 1 * MIB);
+    const payload = new Uint8Array(chunkBytes);
     for (let off = 0; off < payload.length; off += 65536) {
       crypto.getRandomValues(payload.subarray(off, Math.min(off + 65536, payload.length)));
     }
@@ -928,7 +932,7 @@ document.getElementById('runSpeed').onclick = async () => {
       while (bytes < LIMITS.phase_max_bytes &&
              (elapsed() < LIMITS.target_seconds || bytes < LIMITS.min_bytes)) {
         if (down) {
-          const buf = await speedApi('/api/speed/download?size=' + (2*MIB), {headers: h});
+          const buf = await speedApi('/api/speed/download?size=' + chunkBytes, {headers: h});
           bytes += buf.byteLength;
         } else {
           const r = await speedApi('/api/speed/upload', {
