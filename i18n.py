@@ -636,6 +636,12 @@ EN: dict[str, str] = {
     'تحليل الشبكة بالتقرير الذكي': 'Smart network report',
     'بدون مشاركة موقع': 'Location sharing off',
     'اكتمل القياس': 'Measurement complete',
+    'افتح موقعك الدقيق على الخريطة': 'Open your exact location on the map',
+    'موقع فحصك الدقيق': 'Your exact test location',
+    'موقعك الحالي': 'Your current location',
+    'جاري تحديد موقع دقيق…': 'Getting a precise location…',
+    'تعذر الحصول على GPS الدقيق. فعّل الموقع الدقيق من الجوال وفي مكان مفتوح.':
+        'Could not get precise GPS. Enable precise location on your phone outdoors.',
     'تأكيد اسم الموقع…': 'Confirming place name…',
     'الموقع': 'Place',
     'دقة GPS': 'GPS accuracy',

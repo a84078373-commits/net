@@ -588,6 +588,53 @@ document.getElementById('btnHail').onclick = () => {
   map.fitBounds([[BOUNDS[1], BOUNDS[0]], [BOUNDS[3], BOUNDS[2]]], { padding: [28, 28] });
 };
 
+function plotExactLocation(lat, lon, accuracy, labelText) {
+  const zoom = accuracy <= 25 ? 18 : accuracy <= 60 ? 17 : accuracy <= 150 ? 16 : 14;
+  map.setView([lat, lon], zoom);
+  if (locMarker) map.removeLayer(locMarker);
+  locMarker = L.circleMarker([lat, lon], {
+    radius: 10,
+    color: '#fff',
+    weight: 2,
+    fillColor: '#1bced8',
+    fillOpacity: 0.95,
+  }).bindPopup(
+    (labelText || T('موقعك الحالي')) + '<br><small dir="ltr">±' + Math.round(accuracy) + ' m<br>' +
+    lat.toFixed(6) + ', ' + lon.toFixed(6) + '</small>'
+  ).addTo(map).openPopup();
+  if (accuracy <= 1000) {
+    L.circle([lat, lon], {
+      radius: Math.max(12, accuracy),
+      color: '#1bced8',
+      weight: 1,
+      fillColor: '#1bced8',
+      fillOpacity: 0.1,
+      interactive: false,
+    }).addTo(map);
+  }
+}
+
+// Restore exact point from speed-test / URL (?lat=&lon=).
+(function showSavedExactPoint() {
+  const q = new URLSearchParams(location.search);
+  let lat = parseFloat(q.get('lat'));
+  let lon = parseFloat(q.get('lon'));
+  let accuracy = 40;
+  if (!(Number.isFinite(lat) && Number.isFinite(lon))) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('smartcare_exact_fix') || 'null');
+      if (saved && Date.now() - saved.ts < 2 * 3600 * 1000) {
+        lat = Number(saved.lat);
+        lon = Number(saved.lon);
+        accuracy = Number(saved.accuracy) || 40;
+      }
+    } catch (_) {}
+  }
+  if (Number.isFinite(lat) && Number.isFinite(lon)) {
+    setTimeout(() => plotExactLocation(lat, lon, accuracy, T('موقع فحصك الدقيق')), 350);
+  }
+})();
+
 document.getElementById('btnLocate').onclick = () => {
   if (!navigator.geolocation) {
     alert(T('المتصفح لا يدعم تحديد الموقع'));
@@ -596,10 +643,12 @@ document.getElementById('btnLocate').onclick = () => {
   const btn = document.getElementById('btnLocate');
   const originalLabel = btn.textContent;
   btn.disabled = true;
-  btn.textContent = T('جاري تحديد الموقع…');
+  btn.textContent = T('جاري تحديد موقع دقيق…');
   let best = null;
   let watchId = null;
   let finished = false;
+  const TARGET = 35;
+  const WAIT_MS = 25000;
   const restoreBtn = () => {
     btn.disabled = false;
     btn.textContent = originalLabel;
@@ -611,35 +660,17 @@ document.getElementById('btnLocate').onclick = () => {
       try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
     }
     if (!fix) {
-      alert(T('تعذر الحصول على الموقع؛ اسمح بالإذن من المتصفح'));
+      alert(T('تعذر الحصول على GPS الدقيق. فعّل الموقع الدقيق من الجوال وفي مكان مفتوح.'));
       restoreBtn();
       return;
     }
-    const lat = fix.lat;
-    const lon = fix.lon;
-    const zoom = fix.accuracy <= 40 ? 17 : fix.accuracy <= 150 ? 15 : 13;
-    map.setView([lat, lon], zoom);
-    if (locMarker) map.removeLayer(locMarker);
-    locMarker = L.circleMarker([lat, lon], {
-      radius: 9,
-      color: '#fff',
-      weight: 2,
-      fillColor: '#1bced8',
-      fillOpacity: 0.95,
-    }).bindPopup(
-      T('موقعك الحالي') + '<br><small dir="ltr">±' + Math.round(fix.accuracy) + ' m<br>' +
-      lat.toFixed(6) + ', ' + lon.toFixed(6) + '</small>'
-    ).addTo(map).openPopup();
-    if (fix.accuracy <= 1000) {
-      L.circle([lat, lon], {
-        radius: Math.max(15, fix.accuracy),
-        color: '#1bced8',
-        weight: 1,
-        fillColor: '#1bced8',
-        fillOpacity: 0.08,
-        interactive: false,
-      }).addTo(map);
-    }
+    plotExactLocation(fix.lat, fix.lon, fix.accuracy, T('موقعك الحالي'));
+    try {
+      sessionStorage.setItem(
+        'smartcare_exact_fix',
+        JSON.stringify({ lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy, ts: Date.now() })
+      );
+    } catch (_) {}
     restoreBtn();
   };
   const consider = (pos) => {
@@ -649,8 +680,7 @@ document.getElementById('btnLocate').onclick = () => {
       accuracy: pos.coords.accuracy || 9999,
     };
     if (!best || cur.accuracy < best.accuracy) best = cur;
-    // Good enough — draw immediately (works in Hail and worldwide).
-    if (best.accuracy <= 150) plot(best);
+    if (best.accuracy <= TARGET) plot(best);
   };
   navigator.geolocation.getCurrentPosition(
     (pos) => {
@@ -659,12 +689,12 @@ document.getElementById('btnLocate').onclick = () => {
       watchId = navigator.geolocation.watchPosition(
         consider,
         () => plot(best),
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: WAIT_MS }
       );
-      setTimeout(() => plot(best), 12000);
+      setTimeout(() => plot(best), WAIT_MS);
     },
     () => plot(null),
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
   );
 };
 </script>

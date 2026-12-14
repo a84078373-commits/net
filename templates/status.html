@@ -185,22 +185,42 @@ function inHailBounds(lat, lon) {
   return lon >= BOUNDS[0] && lon <= BOUNDS[2] && lat >= BOUNDS[1] && lat <= BOUNDS[3];
 }
 
-/** Keep SmartCare focused on Hail: snap outside/coarse fixes to Hail center. */
+/**
+ * Use the exact GPS point whenever it is precise.
+ * Only replace city-level IP guesses (e.g. Madinah ±500km) with Hail center.
+ */
 function preferHailLocation(loc) {
   if (!locOk(loc)) return null;
-  const acc = Number(loc.accuracy);
-  const coarse = !Number.isFinite(acc) || acc > 5000;
-  if (!coarse && inHailBounds(loc.latitude, loc.longitude)) {
+  const acc = Number(loc.accuracy) || 99999;
+  const inside = inHailBounds(loc.latitude, loc.longitude);
+  const precise = acc <= 150;
+  const usable = acc <= 2000;
+  // Exact point: good GPS inside/near Hail.
+  if (inside && usable) {
     return {
       latitude: loc.latitude,
       longitude: loc.longitude,
       lat: loc.latitude,
       lon: loc.longitude,
-      location_accuracy_m: Math.max(1, Math.min(acc, 5000)),
-      accuracy: Math.max(1, Math.min(acc, 5000)),
+      location_accuracy_m: Math.max(1, Math.min(acc, 2000)),
+      accuracy: Math.max(1, Math.min(acc, 2000)),
+      exact: true,
     };
   }
-  return hailCenter();
+  // High-precision GPS slightly outside padded bounds — still keep the real point.
+  if (precise) {
+    return {
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      lat: loc.latitude,
+      lon: loc.longitude,
+      location_accuracy_m: Math.max(1, acc),
+      accuracy: Math.max(1, acc),
+      exact: true,
+    };
+  }
+  // Coarse network/IP city guess — keep project view on Hail.
+  return Object.assign(hailCenter(), { exact: false });
 }
 
 function mapShareLocation(loc) {
@@ -211,6 +231,29 @@ function mapShareLocation(loc) {
     longitude: fixed.longitude,
     location_accuracy_m: fixed.location_accuracy_m,
   };
+}
+
+function rememberExactMapPoint(lat, lon, accuracy) {
+  try {
+    sessionStorage.setItem(
+      'smartcare_exact_fix',
+      JSON.stringify({
+        lat: Number(lat),
+        lon: Number(lon),
+        accuracy: Number(accuracy) || 50,
+        ts: Date.now(),
+      })
+    );
+  } catch (_) {}
+}
+
+function mapLinkWithExactPoint(lat, lon) {
+  const base = {{ url_for('web_map')|tojson }};
+  return (
+    base +
+    '?focus=mine&lat=' + encodeURIComponent(Number(lat).toFixed(6)) +
+    '&lon=' + encodeURIComponent(Number(lon).toFixed(6))
+  );
 }
 const headers = TOKEN
   ? {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json', 'X-Lang': (window.LANG || 'ar')}
@@ -781,7 +824,7 @@ document.getElementById('btnCheckStatus').onclick = async () => {
   AnalysisTheater.start();
   document.getElementById('statusLine').textContent = T('جاري تحديد الموقع…');
   try {
-    const coords = await getPosition({ targetAccuracy: 150, maxWaitMs: 12000 });
+    const coords = await getPosition({ targetAccuracy: 40, maxWaitMs: 20000 });
     if (!coords || coords.error) {
       const err = coords && coords.error;
       throw new Error(
@@ -792,6 +835,7 @@ document.getElementById('btnCheckStatus').onclick = async () => {
             : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.')
       );
     }
+    rememberExactMapPoint(coords.lat, coords.lon, coords.accuracy);
     AnalysisTheater.setStep('locate', T('تم رصد الموقع'), 18);
     document.getElementById('statusLine').textContent =
       T('تم تحديد الموقع') + ' (~' + Math.round(coords.accuracy) + ' m)';
@@ -909,7 +953,8 @@ document.getElementById('runSpeed').onclick = async () => {
     if (wantShare) {
       LiveModal.setStep('locate', T('جاري تحديد موقعك…'), 10);
       status.textContent = T('تحديد الموقع للخريطة…');
-      loc = await getPosition({ detailed: true, targetAccuracy: 2500, maxWaitMs: 2500 });
+      // Wait for real GPS so the map point is exact (not a city-level IP guess).
+      loc = await getPosition({ detailed: true, targetAccuracy: 40, maxWaitMs: 20000 });
       if (!locOk(loc)) {
         const why = (loc && loc.error) || 'unavailable';
         const tip = why === 'denied'
@@ -921,22 +966,23 @@ document.getElementById('runSpeed').onclick = async () => {
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
         throw new Error(T('يلزم إذن الموقع لرسم القياس على الخريطة.'));
       }
-      // Snap to Hail when the browser returns another city (e.g. Madinah IP guess).
       const hailLoc = preferHailLocation(loc) || hailCenter();
       loc = Object.assign({}, loc, {
         latitude: hailLoc.latitude,
         longitude: hailLoc.longitude,
         accuracy: hailLoc.accuracy,
       });
-      placeName = T('حائل');
-      LiveModal.setPlace(placeName);
-      reverseGeocode(hailLoc.latitude, hailLoc.longitude).then((name) => {
-        if (name && /حائل|Hail/i.test(name)) {
+      rememberExactMapPoint(loc.latitude, loc.longitude, loc.accuracy);
+      placeName = hailLoc.exact ? T('موقعك الحالي') : T('حائل');
+      LiveModal.setPlace(placeName + ' · ±' + Math.round(loc.accuracy) + ' m');
+      reverseGeocode(loc.latitude, loc.longitude).then((name) => {
+        if (!name) return;
+        if (hailLoc.exact || /حائل|Hail/i.test(name)) {
           placeName = name;
-          LiveModal.setPlace(name);
+          LiveModal.setPlace(name + ' · ±' + Math.round(loc.accuracy) + ' m');
         }
       }).catch(() => {});
-      status.textContent = T('تم تحديد الموقع') + ' · ' + placeName + ' • ' + T('بدء الجلسة…');
+      status.textContent = T('تم تحديد الموقع') + ' · ±' + Math.round(loc.accuracy) + ' m • ' + T('بدء الجلسة…');
     } else {
       LiveModal.setPlace(T('بدون مشاركة موقع'));
       LiveModal.setStep('ping', T('بدء الجلسة…'), 18);
@@ -1031,9 +1077,11 @@ document.getElementById('runSpeed').onclick = async () => {
 
     saveInfo.hidden = false;
     if (saved.shared) {
-      const mapHref = {{ url_for('web_map')|tojson }} + '?focus=mine';
+      const mapHref = locOk(loc)
+        ? mapLinkWithExactPoint(loc.latitude, loc.longitude)
+        : ({{ url_for('web_map')|tojson }} + '?focus=mine');
       saveInfo.innerHTML = T('تم الرسم على الخريطة (خلية {cell}).', {cell: saved.cell_id || ''}) +
-        ' <a href="' + mapHref + '">' + T('افتح طبقة قياساتك') + '</a>';
+        ' <a href="' + mapHref + '">' + T('افتح موقعك الدقيق على الخريطة') + '</a>';
       status.textContent = T('تم الحفظ على الخادم ورُسم على الخريطة');
     } else if (wantShare && !locOk(loc)) {
       saveInfo.textContent = T('تم الحفظ بدون موقع — اسمح بإذن الموقع ثم أعد الفحص للرسم على الخريطة.');
