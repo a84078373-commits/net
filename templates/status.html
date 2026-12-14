@@ -20,6 +20,27 @@
     </div>
     <p id="statusLine" class="muted status-line" role="status">{{ _('جاهز') }}</p>
 
+    <div class="analysis-theater" id="analysisTheater" hidden aria-live="polite">
+      <div class="analysis-theater-glow" aria-hidden="true"></div>
+      <div class="analysis-ring-wrap">
+        <div class="analysis-ring" aria-hidden="true">
+          <span class="analysis-ring-core"></span>
+        </div>
+        <div class="analysis-ring-copy">
+          <p class="analysis-stage" id="analysisStage">{{ _('جاري التهيئة…') }}</p>
+          <p class="analysis-place" id="analysisPlace">—</p>
+          <p class="analysis-pct" id="analysisPct">0%</p>
+        </div>
+      </div>
+      <ul class="analysis-checklist" id="analysisChecklist">
+        <li data-step="locate"><span class="analysis-dot"></span><span>{{ _('تحديد الموقع') }}</span></li>
+        <li data-step="place"><span class="analysis-dot"></span><span>{{ _('تعرّف على اسم الموقع') }}</span></li>
+        <li data-step="network"><span class="analysis-dot"></span><span>{{ _('تحليل الشبكة في الحي') }}</span></li>
+        <li data-step="ai"><span class="analysis-dot"></span><span>{{ _('إعداد التقرير الذكي') }}</span></li>
+        <li data-step="done"><span class="analysis-dot"></span><span>{{ _('عرض النتيجة') }}</span></li>
+      </ul>
+    </div>
+
     <div class="status-result" id="statusResult" hidden>
       <div class="status-verdict" id="verdictBadge">—</div>
       <h3 id="verdictHeadline"></h3>
@@ -271,7 +292,33 @@ function openAiModal(opts) {
     kpis.innerHTML = '';
   }
   if (opts.loading) {
-    body.innerHTML = `<div class="ai-loading"><span class="spinner" aria-hidden="true"></span><p>${escHtml(T('جارٍ التحليل الذكي…'))}</p><small>${escHtml(T('نجهّز تقريرًا مرتبًا من نتيجة فحصك'))}</small></div>`;
+    body.innerHTML = `
+      <div class="ai-loading-rich">
+        <div class="analysis-ring" aria-hidden="true"><span class="analysis-ring-core"></span></div>
+        <p>${escHtml(T('جارٍ التحليل الذكي…'))}</p>
+        <small>${escHtml(opts.place ? (T('الموقع') + ': ' + opts.place) : T('نجهّز تقريرًا مرتبًا من نتيجة فحصك'))}</small>
+        <ul class="ai-loading-steps" id="aiLoadingSteps">
+          <li class="is-active" data-ai-step="read"><span class="analysis-dot"></span><span>${escHtml(T('قراءة نتيجة الفحص'))}</span></li>
+          <li data-ai-step="net"><span class="analysis-dot"></span><span>${escHtml(T('تحليل مؤشرات الشبكة'))}</span></li>
+          <li data-ai-step="write"><span class="analysis-dot"></span><span>${escHtml(T('صياغة التقرير الرسمي'))}</span></li>
+        </ul>
+      </div>`;
+    let aiStep = 0;
+    const order = ['read', 'net', 'write'];
+    clearInterval(window.__aiLoadTimer);
+    window.__aiLoadTimer = setInterval(() => {
+      const box = document.getElementById('aiLoadingSteps');
+      if (!box || modal.hidden) {
+        clearInterval(window.__aiLoadTimer);
+        return;
+      }
+      aiStep = Math.min(aiStep + 1, order.length - 1);
+      box.querySelectorAll('li').forEach((li, idx) => {
+        li.classList.toggle('is-done', idx < aiStep);
+        li.classList.toggle('is-active', idx === aiStep);
+      });
+      if (aiStep >= order.length - 1) clearInterval(window.__aiLoadTimer);
+    }, 1200);
   } else if (opts.error) {
     body.innerHTML = `<div class="ai-error"><strong>${escHtml(T('تعذر التحليل الذكي'))}</strong><p>${escHtml(opts.error)}</p></div>`;
   } else {
@@ -386,6 +433,59 @@ async function reverseGeocode(lat, lon) {
   }
 }
 
+const AnalysisTheater = {
+  root: null,
+  stageEl: null,
+  placeEl: null,
+  pctEl: null,
+  start() {
+    this.root = document.getElementById('analysisTheater');
+    this.stageEl = document.getElementById('analysisStage');
+    this.placeEl = document.getElementById('analysisPlace');
+    this.pctEl = document.getElementById('analysisPct');
+    if (!this.root) return;
+    this.root.hidden = false;
+    this.root.classList.remove('is-done');
+    this.placeEl.textContent = T('بانتظار الموقع…');
+    this.setStep('locate', T('جاري تحديد موقعك…'), 8);
+    document.getElementById('statusResult').hidden = true;
+  },
+  setStep(step, stageText, pct) {
+    if (!this.root) return;
+    if (stageText) this.stageEl.textContent = stageText;
+    if (pct != null) this.pctEl.textContent = Math.round(pct) + '%';
+    this.root.querySelectorAll('.analysis-checklist li').forEach((li) => {
+      const key = li.getAttribute('data-step');
+      const order = ['locate', 'place', 'network', 'ai', 'done'];
+      const cur = order.indexOf(step);
+      const idx = order.indexOf(key);
+      li.classList.toggle('is-done', idx >= 0 && idx < cur);
+      li.classList.toggle('is-active', key === step);
+    });
+  },
+  setPlace(name) {
+    if (!this.placeEl) return;
+    this.placeEl.textContent = name || T('موقع غير مسمى');
+  },
+  finish() {
+    if (!this.root) return;
+    this.setStep('done', T('اكتمل التحليل'), 100);
+    this.root.classList.add('is-done');
+  },
+  fail(msg) {
+    if (!this.root) return;
+    this.stageEl.textContent = msg || T('تعذر الفحص');
+    this.pctEl.textContent = '—';
+    this.root.classList.remove('is-done');
+  },
+  hideSoon() {
+    if (!this.root) return;
+    setTimeout(() => {
+      if (this.root) this.root.hidden = true;
+    }, 900);
+  },
+};
+
 async function runStatus(coords) {
   const line = document.getElementById('statusLine');
   if (!coords || typeof coords.lat !== 'number' || typeof coords.lon !== 'number') {
@@ -401,6 +501,7 @@ async function runStatus(coords) {
       accuracy: 1000,
     });
   }
+  AnalysisTheater.setStep('place', T('جاري التعرّف على اسم الموقع…'), 28);
   line.textContent = T('تأكيد اسم الموقع…');
   let place = coords.place || null;
   try {
@@ -410,6 +511,8 @@ async function runStatus(coords) {
     ]);
   } catch (_) { place = null; }
   if (place) coords.place = place;
+  AnalysisTheater.setPlace(place || T('حائل'));
+  AnalysisTheater.setStep('network', T('جاري تحليل الشبكة في موقعك…'), 55);
   line.textContent = T('جاري التحليل…') +
     (coords.accuracy != null ? ' · ±' + Math.round(coords.accuracy) + ' m' : '');
   let url = '/api/my-network-status?lat=' + encodeURIComponent(coords.lat) +
@@ -420,6 +523,8 @@ async function runStatus(coords) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || T('تعذر الفحص'));
   lastStatus = data;
+  AnalysisTheater.setPlace((data.location && (data.location.place || data.location.sector)) || place || T('حائل'));
+  AnalysisTheater.setStep('ai', T('جاري إعداد التقرير الذكي…'), 78);
   const ui = VERDICT_UI[data.verdict] || VERDICT_UI.unclear;
   const box = document.getElementById('statusResult');
   box.hidden = false;
@@ -500,10 +605,13 @@ function localStatusAnalysis(data) {
 }
 
 async function analyzeStatusWithAi(data) {
+  const loc = data.location || {};
+  const placeName = loc.place || loc.sector || '';
   const base = {
     title: T('تحليل فحص الشبكة'),
-    sub: T('تقرير ذكي بعد تشخيص موقعك'),
+    sub: placeName ? (T('الموقع') + ': ' + placeName) : T('تقرير ذكي بعد تشخيص موقعك'),
     badge: T('بعد فحص الموقع'),
+    place: placeName,
   };
   const metrics = (data.area && data.area.avg_download_mbps != null)
     ? {
@@ -512,19 +620,22 @@ async function analyzeStatusWithAi(data) {
         ping: Number(data.area.avg_ping_ms) || 0,
       }
     : null;
+  AnalysisTheater.setStep('ai', T('جاري إعداد التقرير الذكي…'), 88);
   openAiModal(Object.assign({}, base, { metrics, loading: true }));
   const localText = localStatusAnalysis(data);
   if (!(LOGGED_IN && AI_AVAILABLE && TOKEN)) {
+    AnalysisTheater.finish();
     openAiModal(Object.assign({}, base, {
       metrics,
+      badge: T('اكتمل التحليل'),
       analysis: localText + '\n\n## ' + T('نصيحة عملية') + '\n' +
         T('سجّل الدخول ثم فعّل ChatGPT من الإدارة لتوسيع التحليل الذكي.'),
     }));
+    AnalysisTheater.hideSoon();
     return;
   }
   try {
     const ui = VERDICT_UI[data.verdict] || VERDICT_UI.unclear;
-    const loc = data.location || {};
     const area = data.area || {};
     const prompt =
       T('حلّل نتيجة فحص شبكة لموقع المستخدم في حائل:') + '\n' +
@@ -558,12 +669,14 @@ async function analyzeStatusWithAi(data) {
     });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(out.detail || T('فشل التحليل'));
+    AnalysisTheater.finish();
     openAiModal(Object.assign({}, base, {
       metrics,
       badge: T('اكتمل التحليل'),
       analysis: out.analysis || localText,
     }));
   } catch (err) {
+    AnalysisTheater.finish();
     openAiModal(Object.assign({}, base, {
       metrics,
       badge: T('اكتمل التحليل'),
@@ -571,12 +684,14 @@ async function analyzeStatusWithAi(data) {
         (err.message || String(err)),
     }));
   }
+  AnalysisTheater.hideSoon();
 }
 
 document.getElementById('btnCheckStatus').onclick = async () => {
   const btn = document.getElementById('btnCheckStatus');
   btn.disabled = true;
-  document.getElementById('statusLine').textContent = T('تحديد موقع دقيق عبر GPS…');
+  AnalysisTheater.start();
+  document.getElementById('statusLine').textContent = T('جاري تحديد الموقع…');
   try {
     const coords = await getPosition({ targetAccuracy: 150, maxWaitMs: 12000 });
     if (!coords || coords.error) {
@@ -589,6 +704,7 @@ document.getElementById('btnCheckStatus').onclick = async () => {
             : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.')
       );
     }
+    AnalysisTheater.setStep('locate', T('تم رصد الموقع'), 18);
     document.getElementById('statusLine').textContent =
       T('تم تحديد الموقع') + ' (~' + Math.round(coords.accuracy) + ' m)';
     await runStatus(coords);
@@ -596,6 +712,7 @@ document.getElementById('btnCheckStatus').onclick = async () => {
     await analyzeStatusWithAi(lastStatus);
     document.getElementById('statusLine').textContent = T('تم التحليل');
   } catch (e) {
+    AnalysisTheater.fail(e.message || String(e));
     document.getElementById('statusLine').textContent = e.message || String(e);
   } finally {
     btn.disabled = false;
