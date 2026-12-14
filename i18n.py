@@ -642,6 +642,7 @@ EN: dict[str, str] = {
     'جاري تحديد موقع دقيق…': 'Getting a precise location…',
     'تعذر الحصول على GPS الدقيق. فعّل الموقع الدقيق من الجوال وفي مكان مفتوح.':
         'Could not get precise GPS. Enable precise location on your phone outdoors.',
+    'وسط حائل': 'Central Hail',
     'تأكيد اسم الموقع…': 'Confirming place name…',
     'الموقع': 'Place',
     'دقة GPS': 'GPS accuracy',

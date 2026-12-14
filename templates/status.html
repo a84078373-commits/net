@@ -171,11 +171,12 @@ function locOk(loc) {
 }
 
 function hailCenter() {
+  // Official central Hail anchor (not a random neighborhood like "حي السلام").
   return {
-    latitude: (BOUNDS[1] + BOUNDS[3]) / 2,
-    longitude: (BOUNDS[0] + BOUNDS[2]) / 2,
-    lat: (BOUNDS[1] + BOUNDS[3]) / 2,
-    lon: (BOUNDS[0] + BOUNDS[2]) / 2,
+    latitude: 27.5114,
+    longitude: 41.7208,
+    lat: 27.5114,
+    lon: 41.7208,
     location_accuracy_m: 800,
     accuracy: 800,
   };
@@ -632,15 +633,18 @@ async function runStatus(coords) {
   });
   AnalysisTheater.setStep('place', T('جاري التعرّف على اسم الموقع…'), 28);
   line.textContent = T('تأكيد اسم الموقع…');
-  let place = T('حائل');
-  try {
-    const named = await Promise.race([
-      reverseGeocode(coords.lat, coords.lon),
-      new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
-    ]);
-    // Only accept names that still refer to Hail.
-    if (named && /حائل|Hail/i.test(named)) place = named;
-  } catch (_) {}
+  // Approximate/fallback fix: keep a neutral Hail label (not a fixed neighborhood for everyone).
+  let place = fixed.exact ? null : T('وسط حائل');
+  if (fixed.exact) {
+    try {
+      const named = await Promise.race([
+        reverseGeocode(coords.lat, coords.lon),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+      ]);
+      if (named && /حائل|Hail/i.test(named)) place = named;
+    } catch (_) {}
+  }
+  place = place || T('وسط حائل');
   coords.place = place;
   AnalysisTheater.setPlace(place);
   AnalysisTheater.setStep('network', T('جاري تحليل الشبكة في موقعك…'), 55);
@@ -973,15 +977,17 @@ document.getElementById('runSpeed').onclick = async () => {
         accuracy: hailLoc.accuracy,
       });
       rememberExactMapPoint(loc.latitude, loc.longitude, loc.accuracy);
-      placeName = hailLoc.exact ? T('موقعك الحالي') : T('حائل');
+      // Only reverse-geocode exact GPS. Approximate snaps must not invent one neighborhood for all users.
+      placeName = hailLoc.exact ? T('موقعك الحالي') : T('وسط حائل');
       LiveModal.setPlace(placeName + ' · ±' + Math.round(loc.accuracy) + ' m');
-      reverseGeocode(loc.latitude, loc.longitude).then((name) => {
-        if (!name) return;
-        if (hailLoc.exact || /حائل|Hail/i.test(name)) {
-          placeName = name;
-          LiveModal.setPlace(name + ' · ±' + Math.round(loc.accuracy) + ' m');
-        }
-      }).catch(() => {});
+      if (hailLoc.exact) {
+        reverseGeocode(loc.latitude, loc.longitude).then((name) => {
+          if (name && /حائل|Hail/i.test(name)) {
+            placeName = name;
+            LiveModal.setPlace(name + ' · ±' + Math.round(loc.accuracy) + ' m');
+          }
+        }).catch(() => {});
+      }
       status.textContent = T('تم تحديد الموقع') + ' · ±' + Math.round(loc.accuracy) + ' m • ' + T('بدء الجلسة…');
     } else {
       LiveModal.setPlace(T('بدون مشاركة موقع'));
