@@ -170,22 +170,46 @@ function locOk(loc) {
   return !!(loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number' && !loc.error);
 }
 
-/** Prefer device fix; if accuracy is city-level, place the point at Hail center so tests still draw. */
-function mapShareLocation(loc) {
+function hailCenter() {
+  return {
+    latitude: (BOUNDS[1] + BOUNDS[3]) / 2,
+    longitude: (BOUNDS[0] + BOUNDS[2]) / 2,
+    lat: (BOUNDS[1] + BOUNDS[3]) / 2,
+    lon: (BOUNDS[0] + BOUNDS[2]) / 2,
+    location_accuracy_m: 800,
+    accuracy: 800,
+  };
+}
+
+function inHailBounds(lat, lon) {
+  return lon >= BOUNDS[0] && lon <= BOUNDS[2] && lat >= BOUNDS[1] && lat <= BOUNDS[3];
+}
+
+/** Keep SmartCare focused on Hail: snap outside/coarse fixes to Hail center. */
+function preferHailLocation(loc) {
   if (!locOk(loc)) return null;
   const acc = Number(loc.accuracy);
-  if (Number.isFinite(acc) && acc <= 10000) {
+  const coarse = !Number.isFinite(acc) || acc > 5000;
+  if (!coarse && inHailBounds(loc.latitude, loc.longitude)) {
     return {
       latitude: loc.latitude,
       longitude: loc.longitude,
-      location_accuracy_m: Math.max(1, Math.min(acc, 10000)),
+      lat: loc.latitude,
+      lon: loc.longitude,
+      location_accuracy_m: Math.max(1, Math.min(acc, 5000)),
+      accuracy: Math.max(1, Math.min(acc, 5000)),
     };
   }
-  const west = BOUNDS[0], south = BOUNDS[1], east = BOUNDS[2], north = BOUNDS[3];
+  return hailCenter();
+}
+
+function mapShareLocation(loc) {
+  const fixed = preferHailLocation(loc);
+  if (!fixed) return null;
   return {
-    latitude: (south + north) / 2,
-    longitude: (west + east) / 2,
-    location_accuracy_m: 1000,
+    latitude: fixed.latitude,
+    longitude: fixed.longitude,
+    location_accuracy_m: fixed.location_accuracy_m,
   };
 }
 const headers = TOKEN
@@ -550,27 +574,32 @@ async function runStatus(coords) {
   if (!coords || typeof coords.lat !== 'number' || typeof coords.lon !== 'number') {
     throw new Error(T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.'));
   }
-  // City-level IP fix: use Hail center so Saudi/Hail testing still works without GPS chip.
-  if (Number(coords.accuracy) > 10000) {
-    coords = Object.assign({}, coords, {
-      lat: (BOUNDS[1] + BOUNDS[3]) / 2,
-      lon: (BOUNDS[0] + BOUNDS[2]) / 2,
-      latitude: (BOUNDS[1] + BOUNDS[3]) / 2,
-      longitude: (BOUNDS[0] + BOUNDS[2]) / 2,
-      accuracy: 1000,
-    });
-  }
+  // Always keep diagnosis on Hail (reject Medina/IP city guesses).
+  const fixed = preferHailLocation({
+    latitude: coords.lat,
+    longitude: coords.lon,
+    accuracy: coords.accuracy,
+  }) || hailCenter();
+  coords = Object.assign({}, coords, {
+    lat: fixed.lat,
+    lon: fixed.lon,
+    latitude: fixed.latitude,
+    longitude: fixed.longitude,
+    accuracy: fixed.accuracy,
+  });
   AnalysisTheater.setStep('place', T('جاري التعرّف على اسم الموقع…'), 28);
   line.textContent = T('تأكيد اسم الموقع…');
-  let place = coords.place || null;
+  let place = T('حائل');
   try {
-    place = place || await Promise.race([
+    const named = await Promise.race([
       reverseGeocode(coords.lat, coords.lon),
-      new Promise((resolve) => setTimeout(() => resolve(null), 3500)),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
     ]);
-  } catch (_) { place = null; }
-  if (place) coords.place = place;
-  AnalysisTheater.setPlace(place || T('حائل'));
+    // Only accept names that still refer to Hail.
+    if (named && /حائل|Hail/i.test(named)) place = named;
+  } catch (_) {}
+  coords.place = place;
+  AnalysisTheater.setPlace(place);
   AnalysisTheater.setStep('network', T('جاري تحليل الشبكة في موقعك…'), 55);
   line.textContent = T('جاري التحليل…') +
     (coords.accuracy != null ? ' · ±' + Math.round(coords.accuracy) + ' m' : '');
@@ -892,15 +921,22 @@ document.getElementById('runSpeed').onclick = async () => {
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
         throw new Error(T('يلزم إذن الموقع لرسم القياس على الخريطة.'));
       }
-      LiveModal.setPlace(T('حائل'));
-      // Resolve place name in the background — do not block the speed test.
-      reverseGeocode(loc.latitude, loc.longitude).then((name) => {
-        if (name) {
+      // Snap to Hail when the browser returns another city (e.g. Madinah IP guess).
+      const hailLoc = preferHailLocation(loc) || hailCenter();
+      loc = Object.assign({}, loc, {
+        latitude: hailLoc.latitude,
+        longitude: hailLoc.longitude,
+        accuracy: hailLoc.accuracy,
+      });
+      placeName = T('حائل');
+      LiveModal.setPlace(placeName);
+      reverseGeocode(hailLoc.latitude, hailLoc.longitude).then((name) => {
+        if (name && /حائل|Hail/i.test(name)) {
           placeName = name;
           LiveModal.setPlace(name);
         }
       }).catch(() => {});
-      status.textContent = T('تم تحديد الموقع') + ' (~' + Math.round(loc.accuracy) + ' m) • ' + T('بدء الجلسة…');
+      status.textContent = T('تم تحديد الموقع') + ' · ' + placeName + ' • ' + T('بدء الجلسة…');
     } else {
       LiveModal.setPlace(T('بدون مشاركة موقع'));
       LiveModal.setStep('ping', T('بدء الجلسة…'), 18);
