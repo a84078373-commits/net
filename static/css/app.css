@@ -3104,6 +3104,82 @@ body.auth-layout {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Fullscreen live progress modal */
+.live-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(12, 4, 28, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.live-modal[hidden] { display: none !important; }
+.live-modal-card {
+  position: relative;
+  width: min(100%, 28rem);
+  border-radius: 1.35rem;
+  padding: 1.45rem 1.25rem 1.25rem;
+  overflow: hidden;
+  color: #fff;
+  background: linear-gradient(160deg, #1a0738 0%, #2a1061 48%, #3d1a7a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 28px 70px rgba(12, 4, 28, 0.45);
+  animation: liveModalIn 0.28s ease-out;
+}
+@keyframes liveModalIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.live-modal-glow {
+  position: absolute;
+  inset: -35% auto auto 15%;
+  width: 14rem;
+  height: 14rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(139, 47, 201, 0.5), transparent 70%);
+  pointer-events: none;
+  animation: analysisPulse 3.2s ease-in-out infinite;
+}
+.live-modal-badge {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  margin: 0 0 0.55rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.live-modal-card h2 {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+}
+.live-modal-ring-wrap {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.95rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.live-modal-ring { width: 5rem; height: 5rem; }
+.live-modal.is-done .live-modal-ring {
+  animation: none;
+  background: linear-gradient(135deg, #39ddb3, #1bb98a);
+}
+.live-modal-list { position: relative; z-index: 1; margin-top: 0; }
+body.live-modal-open { overflow: hidden; }
+@media (max-width: 560px) {
+  .live-modal-ring-wrap { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+}
+
 /* Live analysis theater */
 .analysis-theater {
   position: relative;

@@ -137,6 +137,25 @@
     </footer>
   </div>
 </div>
+
+<div class="live-modal" id="liveModal" hidden>
+  <div class="live-modal-card" role="dialog" aria-modal="true" aria-labelledby="liveModalTitle">
+    <div class="live-modal-glow" aria-hidden="true"></div>
+    <p class="live-modal-badge" id="liveModalBadge">{{ _('فحص مباشر') }}</p>
+    <h2 id="liveModalTitle">{{ _('جاري الفحص والتحليل') }}</h2>
+    <div class="live-modal-ring-wrap">
+      <div class="analysis-ring live-modal-ring" aria-hidden="true">
+        <span class="analysis-ring-core"></span>
+      </div>
+      <div>
+        <p class="analysis-stage" id="liveModalStage">{{ _('جاري التهيئة…') }}</p>
+        <p class="analysis-place" id="liveModalPlace">—</p>
+        <p class="analysis-pct" id="liveModalPct">0%</p>
+      </div>
+    </div>
+    <ul class="analysis-checklist live-modal-list" id="liveModalList"></ul>
+  </div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -433,43 +452,56 @@ async function reverseGeocode(lat, lon) {
   }
 }
 
-const AnalysisTheater = {
+const LiveModal = {
   root: null,
   stageEl: null,
   placeEl: null,
   pctEl: null,
-  start() {
-    this.root = document.getElementById('analysisTheater');
-    this.stageEl = document.getElementById('analysisStage');
-    this.placeEl = document.getElementById('analysisPlace');
-    this.pctEl = document.getElementById('analysisPct');
+  listEl: null,
+  badgeEl: null,
+  titleEl: null,
+  order: [],
+  open(opts) {
+    this.root = document.getElementById('liveModal');
+    this.stageEl = document.getElementById('liveModalStage');
+    this.placeEl = document.getElementById('liveModalPlace');
+    this.pctEl = document.getElementById('liveModalPct');
+    this.listEl = document.getElementById('liveModalList');
+    this.badgeEl = document.getElementById('liveModalBadge');
+    this.titleEl = document.getElementById('liveModalTitle');
     if (!this.root) return;
+    this.order = (opts && opts.steps) || [];
+    this.badgeEl.textContent = (opts && opts.badge) || T('فحص مباشر');
+    this.titleEl.textContent = (opts && opts.title) || T('جاري الفحص والتحليل');
+    this.placeEl.textContent = (opts && opts.place) || T('بانتظار الموقع…');
+    this.listEl.innerHTML = this.order.map((s) =>
+      `<li data-step="${escHtml(s.id)}"><span class="analysis-dot"></span><span>${escHtml(s.label)}</span></li>`
+    ).join('');
     this.root.hidden = false;
     this.root.classList.remove('is-done');
-    this.placeEl.textContent = T('بانتظار الموقع…');
-    this.setStep('locate', T('جاري تحديد موقعك…'), 8);
-    document.getElementById('statusResult').hidden = true;
+    document.body.classList.add('live-modal-open');
+    if (this.order[0]) this.setStep(this.order[0].id, this.order[0].active || this.order[0].label, 6);
   },
   setStep(step, stageText, pct) {
-    if (!this.root) return;
+    if (!this.root || this.root.hidden) return;
     if (stageText) this.stageEl.textContent = stageText;
     if (pct != null) this.pctEl.textContent = Math.round(pct) + '%';
-    this.root.querySelectorAll('.analysis-checklist li').forEach((li) => {
-      const key = li.getAttribute('data-step');
-      const order = ['locate', 'place', 'network', 'ai', 'done'];
-      const cur = order.indexOf(step);
-      const idx = order.indexOf(key);
+    const ids = this.order.map((s) => s.id);
+    const cur = ids.indexOf(step);
+    this.listEl.querySelectorAll('li').forEach((li) => {
+      const idx = ids.indexOf(li.getAttribute('data-step'));
       li.classList.toggle('is-done', idx >= 0 && idx < cur);
-      li.classList.toggle('is-active', key === step);
+      li.classList.toggle('is-active', li.getAttribute('data-step') === step);
     });
   },
   setPlace(name) {
     if (!this.placeEl) return;
     this.placeEl.textContent = name || T('موقع غير مسمى');
   },
-  finish() {
+  finish(msg) {
     if (!this.root) return;
-    this.setStep('done', T('اكتمل التحليل'), 100);
+    const last = this.order[this.order.length - 1];
+    if (last) this.setStep(last.id, msg || T('اكتمل التحليل'), 100);
     this.root.classList.add('is-done');
   },
   fail(msg) {
@@ -478,12 +510,39 @@ const AnalysisTheater = {
     this.pctEl.textContent = '—';
     this.root.classList.remove('is-done');
   },
-  hideSoon() {
+  close() {
     if (!this.root) return;
-    setTimeout(() => {
-      if (this.root) this.root.hidden = true;
-    }, 900);
+    this.root.hidden = true;
+    document.body.classList.remove('live-modal-open');
   },
+  hideSoon(ms) {
+    setTimeout(() => this.close(), ms == null ? 700 : ms);
+  },
+};
+
+const AnalysisTheater = {
+  start() {
+    LiveModal.open({
+      badge: T('تشخيص موقعي'),
+      title: T('جاري الفحص والتحليل'),
+      steps: [
+        { id: 'locate', label: T('تحديد الموقع'), active: T('جاري تحديد موقعك…') },
+        { id: 'place', label: T('تعرّف على اسم الموقع'), active: T('جاري التعرّف على اسم الموقع…') },
+        { id: 'network', label: T('تحليل الشبكة في الحي'), active: T('جاري تحليل الشبكة في موقعك…') },
+        { id: 'ai', label: T('إعداد التقرير الذكي'), active: T('جاري إعداد التقرير الذكي…') },
+        { id: 'done', label: T('عرض النتيجة'), active: T('اكتمل التحليل') },
+      ],
+    });
+    const result = document.getElementById('statusResult');
+    if (result) result.hidden = true;
+    const theater = document.getElementById('analysisTheater');
+    if (theater) theater.hidden = true;
+  },
+  setStep(step, stageText, pct) { LiveModal.setStep(step, stageText, pct); },
+  setPlace(name) { LiveModal.setPlace(name); },
+  finish() { LiveModal.finish(T('اكتمل التحليل')); },
+  fail(msg) { LiveModal.fail(msg); },
+  hideSoon() { LiveModal.hideSoon(850); },
 };
 
 async function runStatus(coords) {
@@ -802,9 +861,24 @@ document.getElementById('runSpeed').onclick = async () => {
   saveInfo.hidden = true;
   aiBox.hidden = true;
   if (reopenAi) reopenAi.hidden = true;
+  LiveModal.open({
+    badge: T('فحص السرعة'),
+    title: T('جاري الفحص والتحليل'),
+    steps: [
+      { id: 'locate', label: T('تحديد الموقع'), active: T('جاري تحديد موقعك…') },
+      { id: 'ping', label: T('قياس البنق'), active: T('قياس البنق…') },
+      { id: 'down', label: T('قياس التحميل'), active: T('تحميل…') },
+      { id: 'up', label: T('قياس الرفع'), active: T('رفع…') },
+      { id: 'save', label: T('حفظ ورسم النتيجة'), active: T('حفظ النتيجة…') },
+      { id: 'ai', label: T('تحليل الشبكة بالتقرير الذكي'), active: T('جارٍ التحليل الذكي…') },
+      { id: 'done', label: T('عرض النتيجة'), active: T('اكتمل التحليل') },
+    ],
+  });
   try {
     let loc = null;
+    let placeName = '';
     if (wantShare) {
+      LiveModal.setStep('locate', T('جاري تحديد موقعك…'), 10);
       status.textContent = T('تحديد الموقع للخريطة…');
       loc = await getPosition({ detailed: true, targetAccuracy: 150, maxWaitMs: 12000 });
       if (!locOk(loc)) {
@@ -818,12 +892,23 @@ document.getElementById('runSpeed').onclick = async () => {
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
         throw new Error(T('يلزم إذن الموقع لرسم القياس على الخريطة.'));
       }
+      try {
+        placeName = await Promise.race([
+          reverseGeocode(loc.latitude, loc.longitude),
+          new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+        ]) || '';
+      } catch (_) { placeName = ''; }
+      LiveModal.setPlace(placeName || T('حائل'));
       status.textContent = T('تم تحديد الموقع') + ' (~' + Math.round(loc.accuracy) + ' m) • ' + T('بدء الجلسة…');
+    } else {
+      LiveModal.setPlace(T('بدون مشاركة موقع'));
+      LiveModal.setStep('ping', T('بدء الجلسة…'), 18);
     }
 
     const session = await speedApi('/api/speed/sessions', {method: 'POST'});
     const sid = session.session_id;
     const h = {'X-Test-Session': sid, 'Cache-Control': 'no-store'};
+    LiveModal.setStep('ping', T('قياس البنق…'), 28);
     status.textContent = T('قياس البنق…');
     const pings = [];
     for (let i = 0; i < 7; i++) {
@@ -859,8 +944,10 @@ document.getElementById('runSpeed').onclick = async () => {
       }
       return [bytes, seconds];
     }
+    LiveModal.setStep('down', T('تحميل…'), 48);
     status.textContent = T('تحميل…');
     const [downBytes, dSec] = await transfer(true);
+    LiveModal.setStep('up', T('رفع…'), 68);
     status.textContent = T('رفع…');
     const [upBytes, uSec] = await transfer(false);
     const download = downBytes * 8 / dSec / 1e6;
@@ -889,6 +976,7 @@ document.getElementById('runSpeed').onclick = async () => {
       body.location_accuracy_m = share.location_accuracy_m;
     }
 
+    LiveModal.setStep('save', T('حفظ النتيجة…'), 82);
     status.textContent = T('حفظ النتيجة…');
     const saved = await speedApi('/api/network-tests', {
       method: 'POST',
@@ -956,12 +1044,16 @@ document.getElementById('runSpeed').onclick = async () => {
       }
     };
 
+    LiveModal.setStep('ai', T('جارٍ التحليل الذكي…'), 92);
     status.textContent = (status.textContent || '') + ' • ' + T('جارٍ التحليل الذكي…');
     const metricPack = { download, upload, ping };
+    LiveModal.finish(T('اكتمل القياس'));
+    LiveModal.hideSoon(500);
     openAiModal({
       title: T('تحليل فحص السرعة'),
-      sub: T('تقرير ذكي مبني على قياسك الحقيقي عبر الخادم'),
+      sub: placeName ? (T('الموقع') + ': ' + placeName) : T('تقرير ذكي مبني على قياسك الحقيقي عبر الخادم'),
       badge: T('بعد الفحص'),
+      place: placeName,
       metrics: metricPack,
       loading: true,
     });
@@ -1013,6 +1105,8 @@ document.getElementById('runSpeed').onclick = async () => {
       });
     }
   } catch (e) {
+    LiveModal.fail(e.message || String(e));
+    setTimeout(() => LiveModal.close(), 1600);
     status.textContent = e.message || String(e);
   } finally {
     btn.disabled = false;
