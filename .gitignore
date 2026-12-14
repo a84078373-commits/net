@@ -51,4 +51,5 @@ templates.zip
 *.log
 _check_*.py
 _test_*.py
-_tmp_*/
+_tmp_*
+_build_*.py
