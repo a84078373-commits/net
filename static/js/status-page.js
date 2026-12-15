@@ -90,7 +90,7 @@ function locationPinLabel(lat, lon, accuracy) {
   const acc = accuracy != null && Number.isFinite(Number(accuracy))
     ? (' · ±' + Math.round(Number(accuracy)) + ' m')
     : '';
-  return T('موقعك هنا') + acc;
+  return T('موقعك الحالي') + acc;
 }
 
 function locationPinHtml(lat, lon, accuracy) {
@@ -99,9 +99,32 @@ function locationPinHtml(lat, lon, accuracy) {
     ? (' <span class="muted">· ±' + Math.round(Number(accuracy)) + ' m</span>')
     : '';
   return (
-    '<a class="loc-pin-link" href="' + href + '">' + escHtml(T('موقعك هنا')) + '</a>' + acc +
+    '<a class="loc-pin-link" href="' + href + '">' + escHtml(T('موقعك الحالي')) + '</a>' + acc +
     '<br><small dir="ltr">' + Number(lat).toFixed(5) + ', ' + Number(lon).toFixed(5) + '</small>'
   );
+}
+
+/** Prominent "your current location" card → opens map on exact GPS. */
+function showMyLocationCard(lat, lon, accuracy) {
+  const el = document.getElementById('myLocationCard');
+  if (!el || lat == null || lon == null) return;
+  rememberExactMapPoint(lat, lon, accuracy);
+  const href = mapLinkWithExactPoint(lat, lon, accuracy);
+  const accTxt = accuracy != null && Number.isFinite(Number(accuracy))
+    ? (' · ±' + Math.round(Number(accuracy)) + ' m')
+    : '';
+  el.hidden = false;
+  el.innerHTML =
+    '<strong>' + escHtml(T('موقعك الحالي')) + '</strong>' +
+    '<p class="muted" style="margin:0.35rem 0">' +
+      escHtml(T('تم تحديد موقع الجهاز (GPS) — اضغط لفتح الخريطة عند نقطتك الحقيقية')) +
+    '</p>' +
+    '<p class="muted" style="margin:0.2rem 0" dir="ltr">' +
+      Number(lat).toFixed(7) + ', ' + Number(lon).toFixed(7) + accTxt +
+    '</p>' +
+    '<a class="primary loc-pin-btn" href="' + href + '">' +
+      escHtml(T('موقعك الحالي — افتح على الخريطة')) +
+    '</a>';
 }
 const headers = TOKEN
   ? {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json', 'X-Lang': (window.LANG || 'ar')}
@@ -549,22 +572,28 @@ async function runStatus(coords) {
   });
   AnalysisTheater.setStep('place', T('جاري تثبيت نقطة موقعك…'), 28);
   line.textContent = T('تثبيت نقطة الموقع…');
-  const place = T('موقعك هنا');
+  // Always pin the device GPS point — never a network/cell substitute.
+  const pinLat = coords.lat;
+  const pinLon = coords.lon;
+  const pinAcc = coords.accuracy;
+  const place = T('موقعك الحالي');
   coords.place = place;
-  rememberExactMapPoint(coords.lat, coords.lon, coords.accuracy);
-  AnalysisTheater.setPlaceHtml(locationPinHtml(coords.lat, coords.lon, coords.accuracy));
+  showMyLocationCard(pinLat, pinLon, pinAcc);
+  AnalysisTheater.setPlaceHtml(locationPinHtml(pinLat, pinLon, pinAcc));
   AnalysisTheater.setStep('network', T('جاري تحليل الشبكة في موقعك…'), 55);
   line.textContent = T('جاري التحليل…') +
-    (coords.accuracy != null ? ' · ±' + Math.round(coords.accuracy) + ' m' : '');
-  let url = '/api/my-network-status?lat=' + encodeURIComponent(coords.lat) +
-    '&lon=' + encodeURIComponent(coords.lon);
-  if (coords.accuracy != null) url += '&accuracy=' + encodeURIComponent(coords.accuracy);
+    (pinAcc != null ? ' · ±' + Math.round(pinAcc) + ' m' : '');
+  let url = '/api/my-network-status?lat=' + encodeURIComponent(pinLat) +
+    '&lon=' + encodeURIComponent(pinLon);
+  if (pinAcc != null) url += '&accuracy=' + encodeURIComponent(pinAcc);
   url += '&place=' + encodeURIComponent(place);
   const res = await fetch(url, { headers, credentials: 'same-origin' });
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || T('تعذر الفحص'));
   lastStatus = data;
-  AnalysisTheater.setPlaceHtml(locationPinHtml(coords.lat, coords.lon, coords.accuracy));
+  // Keep map deep-link on the real device point, not any server-adjusted coords.
+  showMyLocationCard(pinLat, pinLon, pinAcc);
+  AnalysisTheater.setPlaceHtml(locationPinHtml(pinLat, pinLon, pinAcc));
   AnalysisTheater.setStep('ai', T('جاري إعداد التقرير الذكي…'), 78);
   const ui = VERDICT_UI[data.verdict] || VERDICT_UI.unclear;
   const box = document.getElementById('statusResult');
@@ -577,18 +606,14 @@ async function runStatus(coords) {
   if (data.location && data.location.coarse) {
     detail = (detail ? detail + ' ' : '') +
       T('ملاحظة: دقة الموقع تقريبية (±{meters} م) — النتيجة تعتمد على أقرب حي متاح.', {
-        meters: Math.round(data.location.accuracy_m || coords.accuracy || 0),
+        meters: Math.round(data.location.accuracy_m || pinAcc || 0),
       });
   }
   document.getElementById('verdictDetail').textContent = detail;
   const loc = data.location || {};
   const area = data.area || {};
-  const pinLat = loc.lat != null ? loc.lat : coords.lat;
-  const pinLon = loc.lon != null ? loc.lon : coords.lon;
-  const pinAcc = loc.accuracy_m != null ? loc.accuracy_m : coords.accuracy;
   const accTxt = pinAcc != null ? ('±' + Math.round(pinAcc) + ' m') : '—';
   document.getElementById('statusMeta').innerHTML =
-    `<span>${T('الموقع')}: ${locationPinHtml(pinLat, pinLon, pinAcc)}</span>` +
     `<span>${T('دقة GPS')}: <b>${accTxt}</b></span>` +
     `<span>${T('خلية')}: <b>${loc.cell_id || '—'}</b></span>` +
     `<span>${T('عينات الحي')}: <b>${area.samples_7d ?? 0}</b></span>` +
@@ -728,9 +753,14 @@ async function analyzeStatusWithAi(data) {
 
 document.getElementById('btnCheckStatus').onclick = async () => {
   const btn = document.getElementById('btnCheckStatus');
+  const myCard = document.getElementById('myLocationCard');
   btn.disabled = true;
+  if (myCard) {
+    myCard.hidden = true;
+    myCard.innerHTML = '';
+  }
   AnalysisTheater.start();
-  document.getElementById('statusLine').textContent = T('جاري تحديد الموقع…');
+  document.getElementById('statusLine').textContent = T('جاري تحديد موقعك…');
   try {
     const coords = await getPosition({
       detailed: true,
@@ -753,17 +783,19 @@ document.getElementById('btnCheckStatus').onclick = async () => {
       );
     }
     const fixed = realLocation(coords);
-    if (!fixed) {
-      throw new Error(T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.'));
+    if (!fixed || fixed.accuracy > 50) {
+      throw new Error(T('يلزم موقع الجهاز (GPS) فقط — لا يُقبل موقع الشبكة.'));
     }
-    rememberExactMapPoint(fixed.lat, fixed.lon, fixed.accuracy);
-    AnalysisTheater.setStep('locate', T('تم رصد الموقع'), 18);
+    // Show the map button as soon as GPS is locked — before network analysis.
+    showMyLocationCard(fixed.lat, fixed.lon, fixed.accuracy);
+    AnalysisTheater.setStep('locate', T('تم تحديد موقعك'), 18);
+    AnalysisTheater.setPlaceHtml(locationPinHtml(fixed.lat, fixed.lon, fixed.accuracy));
     document.getElementById('statusLine').textContent =
-      T('تم تحديد الموقع') + ' (~' + Math.round(fixed.accuracy) + ' m)';
+      T('تم تحديد موقعك') + ' · ±' + Math.round(fixed.accuracy) + ' m';
     await runStatus(fixed);
     document.getElementById('statusLine').textContent = T('تم التحليل') + ' • ' + T('جارٍ التحليل الذكي…');
     await analyzeStatusWithAi(lastStatus);
-    document.getElementById('statusLine').textContent = T('تم التحليل');
+    document.getElementById('statusLine').textContent = T('تم التحليل — اضغط «موقعك الحالي» لفتح الخريطة');
   } catch (e) {
     AnalysisTheater.fail(e.message || String(e));
     document.getElementById('statusLine').textContent = e.message || String(e);
