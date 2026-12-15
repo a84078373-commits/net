@@ -322,6 +322,30 @@ EN: dict[str, str] = {
         'Location is a coarse network estimate, not GPS. Enable precise location on your phone outdoors and retry.',
     'يلزم GPS دقيق لرسم موقعك الحقيقي على الخريطة.':
         'Precise GPS is required to plot your real location on the map.',
+    'رسم نقطة قياس السرعة من GPS الجهاز (بدون موقع الشبكة)':
+        'Plot speed-test point from device GPS (not network location)',
+    'عند التفعيل يُقفل موقع الجهاز فقط (±50م أو أدق) ويُرسم مكان فحص السرعة على الخريطة.':
+        'When enabled, only device GPS (±50m or better) is locked and the speed-test place is drawn on the map.',
+    'جاري قفل GPS الجهاز…': 'Locking device GPS…',
+    'قفل موقع الجهاز (GPS) — بدون موقع الشبكة…':
+        'Locking device GPS — not network location…',
+    'انتهت مهلة GPS. اخرج لمكان مفتوح وفعّل الموقع الدقيق ثم أعد الفحص.':
+        'GPS timed out. Go outdoors, enable precise location, then retry.',
+    'ظهر موقع شبكة تقريبي وليس GPS الجهاز. ألغِ الاعتماد على الشبكة: فعّل الموقع الدقيق/GPS على الجوال وفي مكان مفتوح.':
+        'Got a coarse network location, not device GPS. Enable precise/GPS location on your phone outdoors.',
+    'يلزم موقع الجهاز (GPS) فقط — لا يُقبل موقع الشبكة.':
+        'Device GPS only is required — network location is not accepted.',
+    'يلزم موقع الجهاز (GPS) فقط — لا يُقبل موقع الشبكة. فعّل الموقع الدقيق وأعد الفحص.':
+        'Device GPS only is required — network location is not accepted. Enable precise location and retry.',
+    'تم قفل GPS': 'GPS locked',
+    'مصدر الموقع: GPS الجهاز': 'Location source: device GPS',
+    'نقطة قياس السرعة على الخريطة (GPS الجهاز)':
+        'Speed-test point on the map (device GPS)',
+    'موقع قياس السرعة (GPS الجهاز)': 'Speed-test location (device GPS)',
+    'رُسم من أين قِيس الفحص — بدون موقع الشبكة':
+        'Plotted from where the test was measured — not network location',
+    'تم الحفظ ورُسم موقع الجهاز على الخريطة':
+        'Saved and device location plotted on the map',
     'المفتاح الحالي: ': 'Current key: ',
     'لا يوجد مفتاح محفوظ': 'No key saved',
     'حذف المستخدم؟': 'Delete this user?',

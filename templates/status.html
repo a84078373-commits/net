@@ -74,8 +74,11 @@
     {% else %}
       <label class="row" style="margin-top:1rem;font-weight:700;gap:0.55rem;align-items:center">
         <input type="checkbox" id="shareLoc" checked style="width:1.15rem;height:1.15rem;min-height:auto">
-        {{ _('مشاركة الموقع لرسم القياس على الخريطة') }}
+        {{ _('رسم نقطة قياس السرعة من GPS الجهاز (بدون موقع الشبكة)') }}
       </label>
+      <p class="muted" style="margin:0.35rem 0 0;font-size:0.86rem">
+        {{ _('عند التفعيل يُقفل موقع الجهاز فقط (±50م أو أدق) ويُرسم مكان فحص السرعة على الخريطة.') }}
+      </p>
       <div class="row" style="margin-top:1rem">
         <button type="button" id="runSpeed" class="primary">{{ _('بدء الفحص') }}</button>
         <a class="ghost" href="{{ url_for('web_map') }}">{{ _('فتح الخريطة') }}</a>

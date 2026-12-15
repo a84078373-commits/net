@@ -300,21 +300,44 @@ function readGeoPosition(pos) {
   };
 }
 
+/** Haversine distance in meters between two WGS84 points. */
+function metersBetween(a, b) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const p1 = toRad(a.latitude);
+  const p2 = toRad(b.latitude);
+  const dphi = toRad(b.latitude - a.latitude);
+  const dlmb = toRad(b.longitude - a.longitude);
+  const x =
+    Math.sin(dphi / 2) ** 2 +
+    Math.cos(p1) * Math.cos(p2) * Math.sin(dlmb / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+
 /**
- * Wait for the best GPS fix.
- * For exact map pins (requireExact), reject coarse IP/network locations.
+ * Device GPS only (not Wi‑Fi/cell network location).
+ * Browsers do not expose the provider, so we reject coarse accuracy (>~50–80m),
+ * which is typical of network/IP geolocation.
  */
 function getPosition(opts) {
   const detailed = !!(opts && opts.detailed);
   const requireExact = !!(opts && opts.requireExact);
-  const targetAcc = (opts && opts.targetAccuracy) || (requireExact ? 20 : 150);
-  const maxWaitMs = (opts && opts.maxWaitMs) || (requireExact ? 35000 : 12000);
-  const maxAcceptAcc = (opts && opts.maxAcceptAccuracy) || (requireExact ? 80 : 50000);
+  const deviceGpsOnly = !!(opts && opts.deviceGpsOnly) || requireExact;
+  const targetAcc = (opts && opts.targetAccuracy) || (deviceGpsOnly ? 25 : 150);
+  const maxWaitMs = (opts && opts.maxWaitMs) || (deviceGpsOnly ? 45000 : 12000);
+  // Network/IP fixes are commonly hundreds–thousands of meters.
+  const maxAcceptAcc = (opts && opts.maxAcceptAccuracy) || (deviceGpsOnly ? 50 : 50000);
+  const geoOpts = {
+    enableHighAccuracy: true,
+    maximumAge: 0,
+    timeout: maxWaitMs,
+  };
   return new Promise((resolve) => {
     if (!navigator.geolocation) {
-      return resolve(detailed ? { error: 'unsupported' } : null);
+      return resolve(detailed || deviceGpsOnly ? { error: 'unsupported' } : null);
     }
     let best = null;
+    let goodSamples = [];
     let watchId = null;
     let done = false;
     const finish = (value) => {
@@ -323,7 +346,7 @@ function getPosition(opts) {
       if (watchId != null) {
         try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
       }
-      if (value && !value.error && requireExact && value.accuracy > maxAcceptAcc) {
+      if (value && !value.error && deviceGpsOnly && value.accuracy > maxAcceptAcc) {
         resolve({ error: 'coarse' });
         return;
       }
@@ -331,24 +354,86 @@ function getPosition(opts) {
     };
     const consider = (pos) => {
       const cur = readGeoPosition(pos);
+      // Ignore obvious network/IP-class readings while hunting for GPS.
+      if (deviceGpsOnly && cur.accuracy > Math.max(maxAcceptAcc * 4, 200)) {
+        return;
+      }
       if (!best || cur.accuracy < best.accuracy) best = cur;
-      if (best.accuracy <= targetAcc) finish(best);
+      if (cur.accuracy <= maxAcceptAcc) {
+        goodSamples.push(cur);
+        if (goodSamples.length > 6) goodSamples = goodSamples.slice(-6);
+      }
+      // Prefer a stable GPS lock: two close samples under target accuracy.
+      if (cur.accuracy <= targetAcc && goodSamples.length >= 2) {
+        const prev = goodSamples[goodSamples.length - 2];
+        if (metersBetween(prev, cur) <= 25) {
+          finish(cur.accuracy <= prev.accuracy ? cur : prev);
+          return;
+        }
+      }
+      if (best && best.accuracy <= targetAcc && goodSamples.length >= 1) {
+        finish(best);
+      }
     };
+    // Do not use a cached/network getCurrentPosition as the answer —
+    // only seed the watch, then require a GPS-quality fix.
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         consider(pos);
         if (done) return;
         watchId = navigator.geolocation.watchPosition(
           (p) => consider(p),
-          () => finish(best || (detailed ? { error: 'unavailable' } : null)),
-          { enableHighAccuracy: true, maximumAge: 0, timeout: maxWaitMs }
+          () => finish(best || (detailed || deviceGpsOnly ? { error: 'unavailable' } : null)),
+          geoOpts
         );
-        setTimeout(() => finish(best || (detailed ? { error: 'timeout' } : null)), maxWaitMs);
+        setTimeout(
+          () => finish(best || (detailed || deviceGpsOnly ? { error: 'timeout' } : null)),
+          maxWaitMs
+        );
       },
-      (err) => finish(detailed ? { error: geoErrorCode(err) } : null),
-      { enableHighAccuracy: true, timeout: Math.min(15000, maxWaitMs), maximumAge: 0 }
+      (err) => {
+        // Still try watch — some devices fail the first shot then lock GPS.
+        watchId = navigator.geolocation.watchPosition(
+          (p) => consider(p),
+          () => finish(detailed || deviceGpsOnly ? { error: geoErrorCode(err) } : null),
+          geoOpts
+        );
+        setTimeout(
+          () => finish(best || (detailed || deviceGpsOnly ? { error: geoErrorCode(err) } : null)),
+          maxWaitMs
+        );
+      },
+      geoOpts
     );
   });
+}
+
+/** Keep watching device GPS during the speed test; return best fix so far. */
+function startGpsWatchDuringTest() {
+  const state = {
+    best: null,
+    watchId: null,
+    stop() {
+      if (this.watchId != null) {
+        try { navigator.geolocation.clearWatch(this.watchId); } catch (_) {}
+        this.watchId = null;
+      }
+    },
+    snapshot() {
+      return this.best ? Object.assign({}, this.best) : null;
+    },
+  };
+  if (!navigator.geolocation) return state;
+  state.watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      const cur = readGeoPosition(pos);
+      if (cur.accuracy > 200) return; // skip network-class noise
+      if (!state.best || cur.accuracy < state.best.accuracy) state.best = cur;
+    },
+    () => {},
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 }
+  );
+  return state;
 }
 
 const LiveModal = {
@@ -649,10 +734,11 @@ document.getElementById('btnCheckStatus').onclick = async () => {
   try {
     const coords = await getPosition({
       detailed: true,
+      deviceGpsOnly: true,
       requireExact: true,
-      targetAccuracy: 20,
-      maxAcceptAccuracy: 80,
-      maxWaitMs: 35000,
+      targetAccuracy: 25,
+      maxAcceptAccuracy: 50,
+      maxWaitMs: 45000,
     });
     if (!coords || coords.error) {
       const err = coords && coords.error;
@@ -660,10 +746,10 @@ document.getElementById('btnCheckStatus').onclick = async () => {
         err === 'denied'
           ? T('المتصفح رفض إذن الموقع. من أيقونة القفل بجانب الرابط اسمح بالموقع ثم أعد الفحص.')
           : err === 'timeout'
-            ? T('انتهت مهلة تحديد الموقع. تأكد من تفعيل GPS/الموقع وأعد الفحص.')
+            ? T('انتهت مهلة GPS. اخرج لمكان مفتوح وفعّل الموقع الدقيق ثم أعد الفحص.')
             : err === 'coarse'
-              ? T('الموقع تقريبي من الشبكة وليس GPS. فعّل الموقع الدقيق على الجوال وفي مكان مفتوح ثم أعد الفحص.')
-              : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.')
+              ? T('ظهر موقع شبكة تقريبي وليس GPS الجهاز. ألغِ الاعتماد على الشبكة: فعّل الموقع الدقيق/GPS على الجوال وفي مكان مفتوح.')
+              : T('تعذر الحصول على GPS الجهاز. اسمح بالإذن من المتصفح وأعد الفحص.')
       );
     }
     const fixed = realLocation(coords);
@@ -782,42 +868,49 @@ document.getElementById('runSpeed').onclick = async () => {
       { id: 'done', label: T('عرض النتيجة'), active: T('اكتمل التحليل') },
     ],
   });
+  let gpsWatch = null;
   try {
     let loc = null;
     let placeName = '';
     if (wantShare) {
-      LiveModal.setStep('locate', T('جاري تحديد موقعك…'), 10);
-      status.textContent = T('تحديد الموقع للخريطة…');
-      // Wait for real GPS so the map point is exact (not a city-level IP guess).
+      LiveModal.setStep('locate', T('جاري قفل GPS الجهاز…'), 10);
+      status.textContent = T('قفل موقع الجهاز (GPS) — بدون موقع الشبكة…');
+      // Device GPS only — reject Wi‑Fi/cell network geolocation.
       loc = await getPosition({
         detailed: true,
+        deviceGpsOnly: true,
         requireExact: true,
-        targetAccuracy: 20,
-        maxAcceptAccuracy: 80,
-        maxWaitMs: 35000,
+        targetAccuracy: 25,
+        maxAcceptAccuracy: 50,
+        maxWaitMs: 45000,
       });
       if (!locOk(loc)) {
         const why = (loc && loc.error) || 'unavailable';
         const tip = why === 'denied'
           ? T('المتصفح رفض إذن الموقع. من أيقونة القفل بجانب الرابط اسمح بالموقع ثم أعد الفحص.')
           : why === 'timeout'
-          ? T('انتهت مهلة تحديد الموقع. تأكد من تفعيل GPS/الموقع وأعد الفحص.')
+          ? T('انتهت مهلة GPS. اخرج لمكان مفتوح وفعّل الموقع الدقيق ثم أعد الفحص.')
           : why === 'coarse'
-          ? T('الموقع تقريبي من الشبكة وليس GPS. فعّل الموقع الدقيق على الجوال وفي مكان مفتوح ثم أعد الفحص.')
-          : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.');
+          ? T('ظهر موقع شبكة تقريبي وليس GPS الجهاز. ألغِ الاعتماد على الشبكة: فعّل الموقع الدقيق/GPS على الجوال وفي مكان مفتوح.')
+          : T('تعذر الحصول على GPS الجهاز. اسمح بالإذن من المتصفح وأعد الفحص.');
         saveInfo.hidden = false;
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
-        throw new Error(T('يلزم GPS دقيق لرسم موقعك الحقيقي على الخريطة.'));
+        throw new Error(T('يلزم موقع الجهاز (GPS) فقط — لا يُقبل موقع الشبكة.'));
       }
       const real = realLocation(loc);
-      if (!real) {
-        throw new Error(T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.'));
+      if (!real || real.accuracy > 50) {
+        throw new Error(T('يلزم موقع الجهاز (GPS) فقط — لا يُقبل موقع الشبكة.'));
       }
       loc = Object.assign({}, loc, real);
+      // Keep listening during the speed test so the pin is where the test ran.
+      gpsWatch = startGpsWatchDuringTest();
       rememberExactMapPoint(loc.latitude, loc.longitude, loc.accuracy);
       placeName = locationPinLabel(loc.latitude, loc.longitude, loc.accuracy);
-      LiveModal.setPlaceHtml(locationPinHtml(loc.latitude, loc.longitude, loc.accuracy));
-      status.textContent = T('تم تحديد الموقع') + ' · ±' + Math.round(loc.accuracy) + ' m • ' + T('بدء الجلسة…');
+      LiveModal.setPlaceHtml(
+        locationPinHtml(loc.latitude, loc.longitude, loc.accuracy) +
+        '<br><small>' + escHtml(T('مصدر الموقع: GPS الجهاز')) + '</small>'
+      );
+      status.textContent = T('تم قفل GPS') + ' · ±' + Math.round(loc.accuracy) + ' m • ' + T('بدء الجلسة…');
     } else {
       LiveModal.setPlace(T('بدون مشاركة موقع'));
       LiveModal.setStep('ping', T('بدء الجلسة…'), 18);
@@ -874,6 +967,19 @@ document.getElementById('runSpeed').onclick = async () => {
     const download = downBytes * 8 / dSec / 1e6;
     const upload = upBytes * 8 / uSec / 1e6;
 
+    // Refresh pin from GPS watched during the test (where speed was measured).
+    if (wantShare && gpsWatch) {
+      const during = gpsWatch.snapshot();
+      gpsWatch.stop();
+      gpsWatch = null;
+      if (during && during.accuracy <= 50) {
+        const refreshed = realLocation(during);
+        if (refreshed && refreshed.accuracy <= 50) {
+          loc = Object.assign({}, loc, refreshed);
+        }
+      }
+    }
+
     const body = {
       session_id: sid,
       download_mbps: Number(download.toFixed(4)),
@@ -890,11 +996,19 @@ document.getElementById('runSpeed').onclick = async () => {
       test_status: 'completed'
     };
     const share = wantShare ? mapShareLocation(loc) : null;
+    if (wantShare && (!share || share.location_accuracy_m > 50)) {
+      throw new Error(T('يلزم موقع الجهاز (GPS) فقط — لا يُقبل موقع الشبكة.'));
+    }
     if (share) {
       body.share_location = true;
       body.latitude = share.latitude;
       body.longitude = share.longitude;
       body.location_accuracy_m = share.location_accuracy_m;
+      placeName = locationPinLabel(share.latitude, share.longitude, share.location_accuracy_m);
+      LiveModal.setPlaceHtml(
+        locationPinHtml(share.latitude, share.longitude, share.location_accuracy_m) +
+        '<br><small>' + escHtml(T('نقطة قياس السرعة على الخريطة (GPS الجهاز)')) + '</small>'
+      );
     }
 
     LiveModal.setStep('save', T('حفظ النتيجة…'), 82);
@@ -919,8 +1033,11 @@ document.getElementById('runSpeed').onclick = async () => {
       const mapHref = mapLinkWithExactPoint(pinLat, pinLon, pinAcc);
       saveInfo.innerHTML =
         '<div class="loc-pin-card">' +
-          '<strong>' + escHtml(T('موقعك هنا')) + '</strong>' +
-          '<p class="muted" style="margin:0.35rem 0" dir="ltr">' +
+          '<strong>' + escHtml(T('موقع قياس السرعة (GPS الجهاز)')) + '</strong>' +
+          '<p class="muted" style="margin:0.35rem 0">' +
+            escHtml(T('رُسم من أين قِيس الفحص — بدون موقع الشبكة')) +
+          '</p>' +
+          '<p class="muted" style="margin:0.2rem 0" dir="ltr">' +
             Number(pinLat).toFixed(7) + ', ' + Number(pinLon).toFixed(7) +
             ' · ±' + Math.round(pinAcc) + ' m' +
           '</p>' +
@@ -928,7 +1045,7 @@ document.getElementById('runSpeed').onclick = async () => {
             escHtml(T('اضغط لعرض موقعك على الخريطة')) +
           '</a>' +
         '</div>';
-      status.textContent = T('تم الحفظ على الخادم ورُسم على الخريطة');
+      status.textContent = T('تم الحفظ ورُسم موقع الجهاز على الخريطة');
     } else if (wantShare && !locOk(loc)) {
       saveInfo.textContent = T('تم الحفظ بدون موقع — اسمح بإذن الموقع ثم أعد الفحص للرسم على الخريطة.');
       status.textContent = T('تم الحفظ بدون موقع');
@@ -1041,10 +1158,18 @@ document.getElementById('runSpeed').onclick = async () => {
       });
     }
   } catch (e) {
+    if (gpsWatch) {
+      try { gpsWatch.stop(); } catch (_) {}
+      gpsWatch = null;
+    }
     LiveModal.fail(e.message || String(e));
     setTimeout(() => LiveModal.close(), 1600);
     status.textContent = e.message || String(e);
   } finally {
+    if (gpsWatch) {
+      try { gpsWatch.stop(); } catch (_) {}
+      gpsWatch = null;
+    }
     btn.disabled = false;
     btn.textContent = T('بدء الفحص');
   }

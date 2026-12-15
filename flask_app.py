@@ -1421,12 +1421,17 @@ def create_app(settings: Settings | None = None) -> Flask:
         if share_location:
             if latitude is None or longitude is None or location_accuracy_m is None:
                 raise _ApiError(422, 'مشاركة الخريطة تحتاج موافقة وموقعًا ودقة معلومين')
-            # Worldwide cells; Hail is the default map view only.
-            if not math.isfinite(location_accuracy_m) or location_accuracy_m <= 0:
+            # Device GPS only: reject coarse network/IP geolocation (>50m typical).
+            if (
+                not math.isfinite(location_accuracy_m)
+                or location_accuracy_m <= 0
+                or location_accuracy_m > 50
+            ):
                 raise _ApiError(
-                    422, 'دقة الموقع غير كافية لتصنيف خلية؛ يمكنك الحفظ دون مشاركة'
+                    422,
+                    'يلزم موقع الجهاز (GPS) فقط — لا يُقبل موقع الشبكة. فعّل الموقع الدقيق وأعد الفحص.',
                 )
-            location_accuracy_m = min(float(location_accuracy_m), 50000.0)
+            location_accuracy_m = float(location_accuracy_m)
             y, x = cell_for(latitude, longitude)
         elif (
             latitude is not None
