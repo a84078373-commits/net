@@ -306,6 +306,13 @@ EN: dict[str, str] = {
     'حذف': 'Delete',
     'لا مستخدمين': 'No users',
     'لا قياسات': 'No measurements',
+    'إخلاء كل القياسات والمواقع': 'Clear all measurements and locations',
+    'يحذف الفحوصات المحفوظة والبلاغات واشتراكات التنبيه من الجدول':
+        'Deletes saved tests, complaints, and alert subscriptions from the table',
+    'تأكيد إخلاء كل القياسات والمواقع المحفوظة؟ لا يمكن التراجع.':
+        'Clear all saved measurements and locations? This cannot be undone.',
+    'تم الإخلاء: {meas} قياس، {comp} بلاغ، {subs} اشتراك.':
+        'Cleared: {meas} measurements, {comp} complaints, {subs} subscriptions.',
     'المفتاح الحالي: ': 'Current key: ',
     'لا يوجد مفتاح محفوظ': 'No key saved',
     'حذف المستخدم؟': 'Delete this user?',

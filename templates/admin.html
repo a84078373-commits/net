@@ -147,11 +147,35 @@ async function reload() {
         ${x.is_admin?'':`<button type="button" data-del-user="${x.id}" class="danger">${T('حذف')}</button>`}
       </div>`;
     }).join('') || `<p class="muted">${T('لا مستخدمين')}</p>`);
-    document.getElementById('measurements').innerHTML = (m.items||[]).map(x => `
+    document.getElementById('measurements').innerHTML =
+      `<div class="row" style="margin-bottom:0.85rem;gap:0.6rem;flex-wrap:wrap">
+        <button type="button" id="btnClearAllMeasurements" class="danger">${T('إخلاء كل القياسات والمواقع')}</button>
+        <span class="muted">${T('يحذف الفحوصات المحفوظة والبلاغات واشتراكات التنبيه من الجدول')}</span>
+      </div>` +
+      ((m.items||[]).map(x => `
       <div class="rowcard">
         <div><strong>${x.phone}</strong><br><span class="muted">↓ ${(x.download_mbps||0).toFixed(1)} • ↑ ${(x.upload_mbps||0).toFixed(1)} • ${(x.ping_ms||0).toFixed(0)} ms • ${x.connection_type}</span></div>
         <button type="button" data-del-m="${x.id}" class="danger">${T('حذف')}</button>
-      </div>`).join('') || `<p class="muted">${T('لا قياسات')}</p>`;
+      </div>`).join('') || `<p class="muted">${T('لا قياسات')}</p>`);
+    const clearAllBtn = document.getElementById('btnClearAllMeasurements');
+    if (clearAllBtn) {
+      clearAllBtn.onclick = async () => {
+        if (!confirm(T('تأكيد إخلاء كل القياسات والمواقع المحفوظة؟ لا يمكن التراجع.'))) return;
+        try {
+          const out = await api('/api/admin/measurements', { method: 'DELETE' });
+          show(
+            T('تم الإخلاء: {meas} قياس، {comp} بلاغ، {subs} اشتراك.', {
+              meas: out.deleted_measurements ?? 0,
+              comp: out.deleted_complaints ?? 0,
+              subs: out.deleted_subscriptions ?? 0,
+            })
+          );
+          await reload();
+        } catch (e) {
+          show(e.message);
+        }
+      };
+    }
     const provider = (s.ai_provider === 'gemini') ? 'gemini' : 'openai';
     document.getElementById(provider === 'gemini' ? 'providerGemini' : 'providerOpenai').checked = true;
     syncAiProviderUi(provider);

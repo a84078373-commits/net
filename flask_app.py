@@ -2930,6 +2930,32 @@ def create_app(settings: Settings | None = None) -> Flask:
             db.execute('DELETE FROM network_measurements WHERE id=?', (measurement_id,))
         return Response(status=204)
 
+    @app.delete('/api/admin/measurements')
+    def admin_clear_measurements():
+        """Wipe all saved tests, map points, complaints, and cell alert subscriptions."""
+        require_admin(current_user())
+        with database.connect() as db:
+            n_meas = db.execute('SELECT count(*) AS c FROM network_measurements').fetchone()[
+                'c'
+            ]
+            n_comp = db.execute('SELECT count(*) AS c FROM service_complaints').fetchone()[
+                'c'
+            ]
+            n_subs = db.execute('SELECT count(*) AS c FROM alert_subscriptions').fetchone()[
+                'c'
+            ]
+            db.execute('DELETE FROM network_measurements')
+            db.execute('DELETE FROM service_complaints')
+            db.execute('DELETE FROM alert_subscriptions')
+        return jsonify(
+            {
+                'ok': True,
+                'deleted_measurements': int(n_meas),
+                'deleted_complaints': int(n_comp),
+                'deleted_subscriptions': int(n_subs),
+            }
+        )
+
     # ─── Web pages ──────────────────────────────────────────────
 
     @app.context_processor
