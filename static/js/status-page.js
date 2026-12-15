@@ -905,8 +905,8 @@ document.getElementById('runSpeed').onclick = async () => {
     let loc = null;
     let placeName = '';
     if (wantShare) {
-      LiveModal.setStep('locate', T('جاري قفل GPS الجهاز…'), 10);
-      status.textContent = T('قفل موقع الجهاز (GPS) — بدون موقع الشبكة…');
+      LiveModal.setStep('locate', T('جاري تحديد موقعك…'), 10);
+      status.textContent = T('جاري تحديد موقعك من الجهاز…');
       // Device GPS only — reject Wi‑Fi/cell network geolocation.
       loc = await getPosition({
         detailed: true,
@@ -942,7 +942,7 @@ document.getElementById('runSpeed').onclick = async () => {
         locationPinHtml(loc.latitude, loc.longitude, loc.accuracy) +
         '<br><small>' + escHtml(T('مصدر الموقع: GPS الجهاز')) + '</small>'
       );
-      status.textContent = T('تم قفل GPS') + ' · ±' + Math.round(loc.accuracy) + ' m • ' + T('بدء الجلسة…');
+      status.textContent = T('تم تحديد موقعك') + ' · ±' + Math.round(loc.accuracy) + ' m • ' + T('بدء الجلسة…');
     } else {
       LiveModal.setPlace(T('بدون مشاركة موقع'));
       LiveModal.setStep('ping', T('بدء الجلسة…'), 18);

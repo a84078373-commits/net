@@ -324,11 +324,9 @@ EN: dict[str, str] = {
         'Precise GPS is required to plot your real location on the map.',
     'رسم نقطة قياس السرعة من GPS الجهاز (بدون موقع الشبكة)':
         'Plot speed-test point from device GPS (not network location)',
-    'عند التفعيل يُقفل موقع الجهاز فقط (±50م أو أدق) ويُرسم مكان فحص السرعة على الخريطة.':
-        'When enabled, only device GPS (±50m or better) is locked and the speed-test place is drawn on the map.',
-    'جاري قفل GPS الجهاز…': 'Locking device GPS…',
-    'قفل موقع الجهاز (GPS) — بدون موقع الشبكة…':
-        'Locking device GPS — not network location…',
+    'عند التفعيل يُحدَّد موقع جهازك فقط (±50م أو أدق) ويُرسم مكان فحص السرعة على الخريطة.':
+        'When enabled, only your device location (±50m or better) is used and the speed-test place is drawn on the map.',
+    'جاري تحديد موقعك من الجهاز…': 'Finding your device location…',
     'انتهت مهلة GPS. اخرج لمكان مفتوح وفعّل الموقع الدقيق ثم أعد الفحص.':
         'GPS timed out. Go outdoors, enable precise location, then retry.',
     'ظهر موقع شبكة تقريبي وليس GPS الجهاز. ألغِ الاعتماد على الشبكة: فعّل الموقع الدقيق/GPS على الجوال وفي مكان مفتوح.':
@@ -337,8 +335,13 @@ EN: dict[str, str] = {
         'Device GPS only is required — network location is not accepted.',
     'يلزم موقع الجهاز (GPS) فقط — لا يُقبل موقع الشبكة. فعّل الموقع الدقيق وأعد الفحص.':
         'Device GPS only is required — network location is not accepted. Enable precise location and retry.',
-    'تم قفل GPS': 'GPS locked',
+    'تم تحديد موقعك': 'Your location was found',
     'مصدر الموقع: GPS الجهاز': 'Location source: device GPS',
+    'تم تحديد موقعك من الجهاز (GPS) — اضغط لفتح الخريطة عند نقطتك الحقيقية':
+        'Your device location was found — tap to open the map at your real point',
+    'موقعك الحالي — افتح على الخريطة': 'Your current location — open on the map',
+    'تم التحليل — اضغط «موقعك الحالي» لفتح الخريطة':
+        'Analysis done — tap “Your current location” to open the map',
     'نقطة قياس السرعة على الخريطة (GPS الجهاز)':
         'Speed-test point on the map (device GPS)',
     'موقع قياس السرعة (GPS الجهاز)': 'Speed-test location (device GPS)',
