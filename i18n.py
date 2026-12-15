@@ -313,6 +313,11 @@ EN: dict[str, str] = {
         'Clear all saved measurements and locations? This cannot be undone.',
     'تم الإخلاء: {meas} قياس، {comp} بلاغ، {subs} اشتراك.':
         'Cleared: {meas} measurements, {comp} complaints, {subs} subscriptions.',
+    'تعذر قراءة إحداثيات الموقع؛ أعد تفعيل GPS ثم حاول مرة أخرى':
+        'Could not read location coordinates; re-enable GPS and try again',
+    'العدد يجب أن يكون بين 1 و 2000': 'Count must be between 1 and 2000',
+    'إضافة 200 فحص في حائل': 'Add 200 Hail tests',
+    'تمت إضافة {n} فحص داخل حائل.': 'Added {n} tests inside Hail.',
     'المفتاح الحالي: ': 'Current key: ',
     'لا يوجد مفتاح محفوظ': 'No key saved',
     'حذف المستخدم؟': 'Delete this user?',

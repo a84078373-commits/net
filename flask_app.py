@@ -51,7 +51,7 @@ from backend.core import (
     load_settings,
     save_runtime_secrets,
 )
-from backend.demo_seed import print_demo_credentials, seed_demo_hail
+from backend.demo_seed import print_demo_credentials, seed_demo_hail, seed_hail_batch
 from backend.countries import countries_public, get_country, validate_and_store_phone
 from backend.green_api import (
     delete_notification,
@@ -1360,10 +1360,10 @@ def create_app(settings: Settings | None = None) -> Flask:
         if location_accuracy_m is not None:
             try:
                 location_accuracy_m = float(location_accuracy_m)
-                if not (0 < location_accuracy_m <= 100000) or not math.isfinite(
-                    location_accuracy_m
-                ):
+                if not math.isfinite(location_accuracy_m) or location_accuracy_m <= 0:
                     raise ValueError()
+                # Coarse IP geolocation can report >100km — clamp instead of 422.
+                location_accuracy_m = min(location_accuracy_m, 50000.0)
             except (TypeError, ValueError):
                 raise _ApiError(
                     422, 'حقول غير صالحة؛ تحقق من القياسات والإحداثيات والقيم المطلوبة'
@@ -1422,10 +1422,11 @@ def create_app(settings: Settings | None = None) -> Flask:
             if latitude is None or longitude is None or location_accuracy_m is None:
                 raise _ApiError(422, 'مشاركة الخريطة تحتاج موافقة وموقعًا ودقة معلومين')
             # Worldwide cells; Hail is the default map view only.
-            if not (0 < location_accuracy_m <= 100000) or not math.isfinite(location_accuracy_m):
+            if not math.isfinite(location_accuracy_m) or location_accuracy_m <= 0:
                 raise _ApiError(
                     422, 'دقة الموقع غير كافية لتصنيف خلية؛ يمكنك الحفظ دون مشاركة'
                 )
+            location_accuracy_m = min(float(location_accuracy_m), 50000.0)
             y, x = cell_for(latitude, longitude)
         elif (
             latitude is not None
@@ -2361,8 +2362,18 @@ def create_app(settings: Settings | None = None) -> Flask:
                     accuracy_m = float(request.args.get('accuracy'))
                 except (TypeError, ValueError):
                     accuracy_m = None
-                if accuracy_m is not None and not (0 < accuracy_m <= 50000):
+                if accuracy_m is not None and math.isfinite(accuracy_m) and accuracy_m > 0:
+                    accuracy_m = min(accuracy_m, 50000.0)
+                else:
                     accuracy_m = None
+            # Reject non-finite coordinates explicitly with a clear message.
+            if lat is not None and (
+                not math.isfinite(lat) or not math.isfinite(lon)
+            ):
+                raise _ApiError(
+                    422,
+                    'تعذر قراءة إحداثيات الموقع؛ أعد تفعيل GPS ثم حاول مرة أخرى',
+                )
         elif user:
             # Last shared measurement only — never invent Hail center.
             with database.connect() as db:
@@ -2955,6 +2966,20 @@ def create_app(settings: Settings | None = None) -> Flask:
                 'deleted_subscriptions': int(n_subs),
             }
         )
+
+    @app.post('/api/admin/seed-hail')
+    def admin_seed_hail():
+        """Insert synthetic Hail-only measurements for demos/maps."""
+        require_admin(current_user())
+        body = request.get_json(silent=True) or {}
+        try:
+            count = int(body.get('count', 200))
+        except (TypeError, ValueError):
+            raise _ApiError(422, 'حقول غير صالحة')
+        if not (1 <= count <= 2000):
+            raise _ApiError(422, 'العدد يجب أن يكون بين 1 و 2000')
+        summary = seed_hail_batch(database, count=count)
+        return jsonify(summary)
 
     # ─── Web pages ──────────────────────────────────────────────
 

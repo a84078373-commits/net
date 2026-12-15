@@ -8,9 +8,14 @@
 const TOKEN = CFG.token;
 const LOGGED_IN = CFG.logged_in;
 const AI_AVAILABLE = CFG.ai_available;
-const LIMITS = CFG.limits;
-const BOUNDS = CFG.bounds;
 const MIB = 1024 * 1024;
+const LIMITS = Object.assign({
+  phase_max_bytes: 8 * MIB,
+  min_bytes: 1 * MIB,
+  target_seconds: 0.8,
+  min_phase_seconds: 0.25,
+}, CFG.limits || {});
+const BOUNDS = CFG.bounds;
 
 function locOk(loc) {
   return !!(loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number' && !loc.error);
@@ -25,7 +30,13 @@ function realLocation(loc) {
   const lat = Number(loc.latitude != null ? loc.latitude : loc.lat);
   const lon = Number(loc.longitude != null ? loc.longitude : loc.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  const acc = Math.max(1, Number(loc.accuracy) || Number(loc.location_accuracy_m) || 99999);
+  // Clamp accuracy: coarse IP fixes can be 100km+ and used to trip server 422.
+  const rawAcc = Number(loc.accuracy);
+  const rawLoc = Number(loc.location_accuracy_m);
+  const picked = Number.isFinite(rawAcc) && rawAcc > 0
+    ? rawAcc
+    : (Number.isFinite(rawLoc) && rawLoc > 0 ? rawLoc : 50);
+  const acc = Math.max(1, Math.min(picked, 50000));
   return {
     latitude: lat,
     longitude: lon,
@@ -839,13 +850,13 @@ document.getElementById('runSpeed').onclick = async () => {
 
     const body = {
       session_id: sid,
-      download_mbps: download,
-      upload_mbps: upload,
-      ping_ms: ping,
-      download_seconds: dSec,
-      upload_seconds: uSec,
-      download_bytes: downBytes,
-      upload_bytes: upBytes,
+      download_mbps: Number(download.toFixed(4)),
+      upload_mbps: Number(upload.toFixed(4)),
+      ping_ms: Number(ping.toFixed(3)),
+      download_seconds: Number(dSec.toFixed(4)),
+      upload_seconds: Number(uSec.toFixed(4)),
+      download_bytes: Math.round(downBytes),
+      upload_bytes: Math.round(upBytes),
       connection_type: 'unknown',
       connection_source: 'unavailable',
       share_location: false,

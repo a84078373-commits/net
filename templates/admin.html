@@ -149,6 +149,7 @@ async function reload() {
     }).join('') || `<p class="muted">${T('لا مستخدمين')}</p>`);
     document.getElementById('measurements').innerHTML =
       `<div class="row" style="margin-bottom:0.85rem;gap:0.6rem;flex-wrap:wrap">
+        <button type="button" id="btnSeedHail" class="primary">${T('إضافة 200 فحص في حائل')}</button>
         <button type="button" id="btnClearAllMeasurements" class="danger">${T('إخلاء كل القياسات والمواقع')}</button>
         <span class="muted">${T('يحذف الفحوصات المحفوظة والبلاغات واشتراكات التنبيه من الجدول')}</span>
       </div>` +
@@ -157,6 +158,22 @@ async function reload() {
         <div><strong>${x.phone}</strong><br><span class="muted">↓ ${(x.download_mbps||0).toFixed(1)} • ↑ ${(x.upload_mbps||0).toFixed(1)} • ${(x.ping_ms||0).toFixed(0)} ms • ${x.connection_type}</span></div>
         <button type="button" data-del-m="${x.id}" class="danger">${T('حذف')}</button>
       </div>`).join('') || `<p class="muted">${T('لا قياسات')}</p>`);
+    const seedHailBtn = document.getElementById('btnSeedHail');
+    if (seedHailBtn) {
+      seedHailBtn.onclick = async () => {
+        try {
+          const out = await api('/api/admin/seed-hail', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ count: 200 }),
+          });
+          show(T('تمت إضافة {n} فحص داخل حائل.', { n: out.inserted ?? 0 }));
+          await reload();
+        } catch (e) {
+          show(e.message);
+        }
+      };
+    }
     const clearAllBtn = document.getElementById('btnClearAllMeasurements');
     if (clearAllBtn) {
       clearAllBtn.onclick = async () => {

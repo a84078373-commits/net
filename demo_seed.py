@@ -310,6 +310,89 @@ def seed_demo_hail(database: Database, *, force: bool = False) -> dict:
         }
 
 
+def seed_hail_batch(database: Database, *, count: int = 200) -> dict:
+    """Insert exactly `count` synthetic measurements, all inside Hail bounds."""
+    count = max(1, min(int(count), 2000))
+    rng = random.Random(int(time.time()) ^ 0x5A17)
+    now = time.time()
+    west, south, east, north = QUALITY['bounds']
+    # Keep a safe inner pad so every point stays clearly in Hail.
+    pad_lon = (east - west) * 0.08
+    pad_lat = (north - south) * 0.08
+    lon0, lon1 = west + pad_lon, east - pad_lon
+    lat0, lat1 = south + pad_lat, north - pad_lat
+    biases = ['good', 'good', 'moderate', 'moderate', 'poor', 'very_poor']
+    conns = ['wifi', 'cellular', 'cellular', 'wifi', 'ethernet']
+
+    with database.connect() as db:
+        user_ids = []
+        for phone, name, admin in DEMO_USERS:
+            user_ids.append(_ensure_user(db, phone, name, is_admin=1 if admin else 0))
+
+        inserted = 0
+        attempts = 0
+        while inserted < count and attempts < count * 8:
+            attempts += 1
+            lat = rng.uniform(lat0, lat1)
+            lon = rng.uniform(lon0, lon1)
+            y, x = cell_for(lat, lon)
+            bias = rng.choice(biases)
+            dl, ul, ping = _sample_speeds(bias, rng)
+            dl = max(0.5, dl * rng.uniform(0.85, 1.15))
+            ul = max(0.2, ul * rng.uniform(0.85, 1.15))
+            ping = max(10.0, ping * rng.uniform(0.9, 1.12))
+            age_h = rng.uniform(0.5, 72)
+            ts = now - age_h * 3600
+            hour_bucket = int(ts // 3600)
+            uid = rng.choice(user_ids)
+            conn = rng.choice(conns)
+            mid = secrets.token_urlsafe(14)
+            sid = secrets.token_urlsafe(18)
+            try:
+                db.execute(
+                    '''INSERT INTO network_measurements(
+                         id,user_id,download_mbps,upload_mbps,ping_ms,
+                         jitter_ms,packet_loss_percent,connection_type,connection_source,
+                         carrier_name,carrier_source,cell_y,cell_x,location_accuracy_m,
+                         measurement_time,created_at,test_status,server_id,session_id,hour_bucket
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                    (
+                        mid,
+                        uid,
+                        round(dl, 2),
+                        round(ul, 2),
+                        round(ping, 1),
+                        round(rng.uniform(1, 12), 2),
+                        round(rng.uniform(0, 2.5), 2),
+                        conn,
+                        'os_interface',
+                        None,
+                        None,
+                        y,
+                        x,
+                        round(rng.uniform(8, 40), 1),
+                        ts,
+                        ts,
+                        'completed',
+                        'hail-batch',
+                        sid,
+                        hour_bucket,
+                    ),
+                )
+                inserted += 1
+            except Exception:
+                continue
+
+        total = db.execute('SELECT count(*) FROM network_measurements').fetchone()[0]
+        return {
+            'ok': True,
+            'requested': count,
+            'inserted': inserted,
+            'total_measurements': int(total),
+            'bounds': [west, south, east, north],
+        }
+
+
 def print_demo_credentials(summary: dict) -> None:
     print(
         f"[smartcare] demo login phone={summary.get('demo_phone')} "
