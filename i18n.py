@@ -318,6 +318,10 @@ EN: dict[str, str] = {
     'العدد يجب أن يكون بين 1 و 2000': 'Count must be between 1 and 2000',
     'إضافة 200 فحص في حائل': 'Add 200 Hail tests',
     'تمت إضافة {n} فحص داخل حائل.': 'Added {n} tests inside Hail.',
+    'الموقع تقريبي من الشبكة وليس GPS. فعّل الموقع الدقيق على الجوال وفي مكان مفتوح ثم أعد الفحص.':
+        'Location is a coarse network estimate, not GPS. Enable precise location on your phone outdoors and retry.',
+    'يلزم GPS دقيق لرسم موقعك الحقيقي على الخريطة.':
+        'Precise GPS is required to plot your real location on the map.',
     'المفتاح الحالي: ': 'Current key: ',
     'لا يوجد مفتاح محفوظ': 'No key saved',
     'حذف المستخدم؟': 'Delete this user?',

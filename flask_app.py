@@ -1438,10 +1438,20 @@ def create_app(settings: Settings | None = None) -> Flask:
             raise _ApiError(422, 'نوع الاتصال يحتاج مصدر واجهة الجهاز')
         database.cleanup()
         mid = secrets.token_urlsafe(18)
+        gps_lat = round(float(latitude), 7) if y is not None and latitude is not None else None
+        gps_lon = round(float(longitude), 7) if y is not None and longitude is not None else None
+        # Keep real GPS accuracy for the owner pin (do not bucket to 100m).
+        saved_accuracy = (
+            round(float(location_accuracy_m), 1) if y is not None and location_accuracy_m else None
+        )
         try:
             with database.connect() as db:
                 db.execute(
-                    '''INSERT INTO network_measurements(id,user_id,download_mbps,upload_mbps,ping_ms,connection_type,connection_source,cell_y,cell_x,location_accuracy_m,measurement_time,created_at,test_status,server_id,session_id,hour_bucket) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                    '''INSERT INTO network_measurements(
+                         id,user_id,download_mbps,upload_mbps,ping_ms,connection_type,connection_source,
+                         cell_y,cell_x,location_accuracy_m,measurement_time,created_at,test_status,
+                         server_id,session_id,hour_bucket,gps_lat,gps_lon
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                     (
                         mid,
                         user['id'],
@@ -1452,15 +1462,15 @@ def create_app(settings: Settings | None = None) -> Flask:
                         connection_source,
                         y,
                         x,
-                        math.ceil(location_accuracy_m / 100) * 100
-                        if y is not None
-                        else None,
+                        saved_accuracy,
                         measurement_time,
                         time.time(),
                         test_status,
                         cfg.public_origin or 'integration-test',
                         session_id,
                         int(measurement_time // 3600),
+                        gps_lat,
+                        gps_lon,
                     ),
                 )
         except sqlite3.IntegrityError:
@@ -1468,7 +1478,14 @@ def create_app(settings: Settings | None = None) -> Flask:
         with lock:
             s['used'] = True
         return jsonify(
-            {'id': mid, 'shared': y is not None, 'cell_id': cell_id(y, x) if y is not None else None}
+            {
+                'id': mid,
+                'shared': y is not None,
+                'cell_id': cell_id(y, x) if y is not None else None,
+                'lat': gps_lat,
+                'lon': gps_lon,
+                'accuracy_m': saved_accuracy,
+            }
         ), 201
 
     @app.get('/api/network-heatmap')
@@ -1486,8 +1503,29 @@ def create_app(settings: Settings | None = None) -> Flask:
                 (user['id'], start),
             ).fetchall()
         groups = defaultdict(list)
+        exact_points = []
         for row in rows:
             groups[(row['cell_y'], row['cell_x'])].append(row)
+            gps_lat = row['gps_lat'] if 'gps_lat' in row.keys() else None
+            gps_lon = row['gps_lon'] if 'gps_lon' in row.keys() else None
+            if gps_lat is not None and gps_lon is not None:
+                exact_points.append(
+                    {
+                        'id': row['id'],
+                        'lat': round(float(gps_lat), 7),
+                        'lon': round(float(gps_lon), 7),
+                        'accuracy_m': (
+                            round(float(row['location_accuracy_m']), 1)
+                            if row['location_accuracy_m'] is not None
+                            else None
+                        ),
+                        'download_mbps': row['download_mbps'],
+                        'upload_mbps': row['upload_mbps'],
+                        'ping_ms': row['ping_ms'],
+                        'measurement_time': row['measurement_time'],
+                        'cell_id': cell_id(row['cell_y'], row['cell_x']),
+                    }
+                )
         output = []
         for (y, x), items in groups.items():
             latest = max(r['measurement_time'] for r in items)
@@ -1521,7 +1559,15 @@ def create_app(settings: Settings | None = None) -> Flask:
                     'owner': True,
                 }
             )
-        return jsonify({'cells': output, 'generated_at': now})
+        # Newest exact GPS pins first (owner-only; not used in public heat).
+        exact_points.sort(key=lambda p: p['measurement_time'], reverse=True)
+        return jsonify(
+            {
+                'cells': output,
+                'exact_points': exact_points[:200],
+                'generated_at': now,
+            }
+        )
 
     @app.get('/api/network-areas/<area_id>')
     def area_details(area_id):

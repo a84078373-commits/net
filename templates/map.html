@@ -139,7 +139,11 @@ const headers = TOKEN ? {'Authorization': 'Bearer ' + TOKEN} : {};
 let locMarker = null;
 let lastPublic = [];
 let lastMine = [];
+let lastExactPoints = [];
 let lastRadar = { alerts: [], summary: {} };
+const urlParams = new URLSearchParams(location.search);
+const hasExactUrlPoint = Number.isFinite(parseFloat(urlParams.get('lat')))
+  && Number.isFinite(parseFloat(urlParams.get('lon')));
 
 const RADAR_COLORS = {
   critical: '#ff1744',
@@ -437,25 +441,17 @@ function renderLayers() {
     const q = qualityOf(cell);
     const color = glowColor(q, true);
     if (showMine) {
-      // Outline + marker follow the real quality color (green strong / red weak).
+      // Cell outline is area context only — exact GPS pins are drawn separately.
       if (!showHeat) {
-        drawCell(cell, { color, weight: 2.4, fillOpacity: 0.28, mine: true }).addTo(mineLayer);
+        drawCell(cell, { color, weight: 1.4, fillOpacity: 0.12, mine: true }).addTo(mineLayer);
       } else {
-        drawCell(cell, { color, weight: 1.5, fillOpacity: 0.08, mine: true }).addTo(mineLayer);
+        drawCell(cell, { color, weight: 1.0, fillOpacity: 0.05, mine: true }).addTo(mineLayer);
       }
-      const c = cellCenter(cell);
-      L.circleMarker(c, {
-        radius: showHeat ? 5 : 7,
-        color: '#fff',
-        weight: 2,
-        fillColor: color,
-        fillOpacity: 0.95,
-        className: 'mine-pulse',
-      }).bindPopup(popupHtml(cell, true), { className: 'heat-popup' }).addTo(mineLayer);
     }
-    // Personal samples use true intensity (no artificial red boost).
     if (showHeat) heatPts.push(...expandCellHeat(cell, 1));
   });
+  // Owner exact GPS points (true lat/lon) — not cell centers.
+  if (showMine) plotOwnerExactPoints(lastExactPoints);
 
   // Radar only heats cells that do not already have a strong measurement.
   const togRadarHeat = document.getElementById('togRadar');
@@ -521,30 +517,40 @@ function loadCells() {
   Promise.all([publicP, mineP, radarP]).then(([data, mine, radar]) => {
     lastPublic = data.cells || [];
     lastMine = mine.cells || [];
+    lastExactPoints = mine.exact_points || [];
     lastRadar = radar || { alerts: [] };
     renderLayers();
-    const focusMine = new URLSearchParams(location.search).get('focus') === 'mine'
-      || location.hash === '#mine';
-    const focusRadar = new URLSearchParams(location.search).get('focus') === 'radar'
-      || location.hash === '#radar';
+    const q = new URLSearchParams(location.search);
+    const focusMine = q.get('focus') === 'mine' || location.hash === '#mine';
+    const focusRadar = q.get('focus') === 'radar' || location.hash === '#radar';
     const togRadar = document.getElementById('togRadar');
+    // Never override an exact GPS deep-link with a coarse cell fit.
+    if (hasExactUrlPoint) {
+      document.getElementById('togMine').checked = true;
+      return;
+    }
     if (focusRadar && togRadar && (lastRadar.alerts || []).length) {
       togRadar.checked = true;
       const a = lastRadar.alerts[0];
       const bb = a.bounds;
       map.fitBounds([[bb[1], bb[0]], [bb[3], bb[2]]], { padding: [48, 48], maxZoom: 14 });
+    } else if (focusMine && lastExactPoints.length) {
+      document.getElementById('togMine').checked = true;
+      const p = lastExactPoints[0];
+      plotExactLocation(p.lat, p.lon, p.accuracy_m || 25, T('موقعك هنا'));
     } else if (focusMine && lastMine.length) {
       document.getElementById('togMine').checked = true;
       const bounds = lastMine.map((c) => {
         const b = c.bounds;
         return [[b[1], b[0]], [b[3], b[2]]];
       });
-      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+    } else if (!(lastPublic || []).length && lastExactPoints.length) {
+      const p = lastExactPoints[0];
+      plotExactLocation(p.lat, p.lon, p.accuracy_m || 25, T('موقعك هنا'));
     } else if (!(lastPublic || []).length && (lastMine || []).length) {
-      // Personal samples are hidden from the public heat until privacy thresholds;
-      // still zoom so the user sees their own markers.
       const b = lastMine[0].bounds;
-      map.fitBounds([[b[1], b[0]], [b[3], b[2]]], { padding: [48, 48], maxZoom: 14 });
+      map.fitBounds([[b[1], b[0]], [b[3], b[2]]], { padding: [48, 48], maxZoom: 15 });
     }
   }).catch((err) => {
     document.getElementById('legend').textContent = T('تعذر تحميل الخلايا: ') + err;
@@ -589,29 +595,55 @@ document.getElementById('btnHail').onclick = () => {
 };
 
 function plotExactLocation(lat, lon, accuracy, labelText) {
-  const zoom = accuracy <= 25 ? 18 : accuracy <= 60 ? 17 : accuracy <= 150 ? 16 : 14;
-  map.setView([lat, lon], zoom);
+  const acc = Math.max(1, Number(accuracy) || 25);
+  // High zoom for true GPS — never leave the user at city-level view.
+  const zoom = acc <= 15 ? 19 : acc <= 30 ? 18 : acc <= 60 ? 17 : acc <= 120 ? 16 : 15;
+  map.setView([lat, lon], zoom, { animate: true });
   if (locMarker) map.removeLayer(locMarker);
   locMarker = L.circleMarker([lat, lon], {
-    radius: 10,
+    radius: 11,
     color: '#fff',
-    weight: 2,
+    weight: 3,
     fillColor: '#1bced8',
-    fillOpacity: 0.95,
+    fillOpacity: 1,
+    className: 'exact-gps-pin',
   }).bindPopup(
-    '<strong>' + (labelText || T('موقعك هنا')) + '</strong><br><small dir="ltr">±' +
-    Math.round(accuracy) + ' m<br>' + lat.toFixed(6) + ', ' + lon.toFixed(6) + '</small>'
+    '<strong>' + (labelText || T('موقعك هنا')) + '</strong><br><small dir="ltr">' +
+    lat.toFixed(7) + ', ' + lon.toFixed(7) + '<br>±' + Math.round(acc) + ' m</small>',
+    { className: 'heat-popup', autoPan: true }
   ).addTo(map).openPopup();
-  if (accuracy <= 1000) {
+  if (acc <= 2000) {
     L.circle([lat, lon], {
-      radius: Math.max(12, accuracy),
+      radius: Math.max(8, acc),
       color: '#1bced8',
       weight: 1,
       fillColor: '#1bced8',
-      fillOpacity: 0.1,
+      fillOpacity: 0.12,
       interactive: false,
     }).addTo(map);
   }
+}
+
+function plotOwnerExactPoints(points) {
+  (points || []).forEach((p) => {
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
+    const acc = p.accuracy_m != null ? p.accuracy_m : 25;
+    L.circleMarker([p.lat, p.lon], {
+      radius: 7,
+      color: '#fff',
+      weight: 2,
+      fillColor: '#39DDB3',
+      fillOpacity: 0.95,
+    }).bindPopup(
+      '<strong>' + T('موقعك هنا') + '</strong><br><small dir="ltr">' +
+      Number(p.lat).toFixed(7) + ', ' + Number(p.lon).toFixed(7) +
+      (acc != null ? ('<br>±' + Math.round(acc) + ' m') : '') +
+      '<br>↓ ' + (p.download_mbps != null ? Number(p.download_mbps).toFixed(1) : '—') +
+      ' · ↑ ' + (p.upload_mbps != null ? Number(p.upload_mbps).toFixed(1) : '—') +
+      '</small>',
+      { className: 'heat-popup' }
+    ).addTo(mineLayer);
+  });
 }
 
 // Restore exact point from speed-test / URL (?lat=&lon=&accuracy=).
@@ -648,8 +680,9 @@ document.getElementById('btnLocate').onclick = () => {
   let best = null;
   let watchId = null;
   let finished = false;
-  const TARGET = 35;
-  const WAIT_MS = 25000;
+  const TARGET = 18;
+  const WAIT_MS = 35000;
+  const MAX_ACCEPT = 80;
   const restoreBtn = () => {
     btn.disabled = false;
     btn.textContent = originalLabel;
@@ -660,7 +693,7 @@ document.getElementById('btnLocate').onclick = () => {
     if (watchId != null) {
       try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
     }
-    if (!fix) {
+    if (!fix || fix.accuracy > MAX_ACCEPT) {
       alert(T('تعذر الحصول على GPS الدقيق. فعّل الموقع الدقيق من الجوال وفي مكان مفتوح.'));
       restoreBtn();
       return;

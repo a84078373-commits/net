@@ -274,6 +274,16 @@ class Database:
             ):
                 if col not in cols:
                     db.execute(f'ALTER TABLE users ADD COLUMN {col} {decl}')
+            # Exact GPS for the owner's pin (public heatmap still uses cells only).
+            meas_cols = {r[1] for r in db.execute('PRAGMA table_info(network_measurements)')}
+            for col, decl in (
+                ('gps_lat', 'REAL'),
+                ('gps_lon', 'REAL'),
+            ):
+                if col not in meas_cols:
+                    db.execute(
+                        f'ALTER TABLE network_measurements ADD COLUMN {col} {decl}'
+                    )
             # Allow multiple shared measurements per cell/hour (drop legacy unique).
             table_sql = db.execute(
                 "SELECT sql FROM sqlite_master WHERE type='table' AND name='network_measurements'"

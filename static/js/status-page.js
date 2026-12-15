@@ -63,9 +63,9 @@ function rememberExactMapPoint(lat, lon, accuracy) {
     sessionStorage.setItem(
       'smartcare_exact_fix',
       JSON.stringify({
-        lat: Number(lat),
-        lon: Number(lon),
-        accuracy: Number(accuracy) || 50,
+        lat: Number(Number(lat).toFixed(7)),
+        lon: Number(Number(lon).toFixed(7)),
+        accuracy: Number(accuracy) || 25,
         ts: Date.now(),
       })
     );
@@ -74,12 +74,13 @@ function rememberExactMapPoint(lat, lon, accuracy) {
 
 function mapLinkWithExactPoint(lat, lon, accuracy) {
   const base = CFG.mapUrl;
+  // 7 decimals ≈ 1.1 cm — keep the true GPS point, never a cell center.
   let href =
     base +
-    '?focus=mine&lat=' + encodeURIComponent(Number(lat).toFixed(6)) +
-    '&lon=' + encodeURIComponent(Number(lon).toFixed(6));
+    '?focus=mine&exact=1&lat=' + encodeURIComponent(Number(lat).toFixed(7)) +
+    '&lon=' + encodeURIComponent(Number(lon).toFixed(7));
   if (accuracy != null && Number.isFinite(Number(accuracy))) {
-    href += '&accuracy=' + encodeURIComponent(Math.round(Number(accuracy)));
+    href += '&accuracy=' + encodeURIComponent(Math.max(1, Math.round(Number(accuracy))));
   }
   return href;
 }
@@ -299,11 +300,16 @@ function readGeoPosition(pos) {
   };
 }
 
-/** Get device location and use the best fix quickly — no strict accuracy gates. */
+/**
+ * Wait for the best GPS fix.
+ * For exact map pins (requireExact), reject coarse IP/network locations.
+ */
 function getPosition(opts) {
   const detailed = !!(opts && opts.detailed);
-  const targetAcc = (opts && opts.targetAccuracy) || 150;
-  const maxWaitMs = (opts && opts.maxWaitMs) || 12000;
+  const requireExact = !!(opts && opts.requireExact);
+  const targetAcc = (opts && opts.targetAccuracy) || (requireExact ? 20 : 150);
+  const maxWaitMs = (opts && opts.maxWaitMs) || (requireExact ? 35000 : 12000);
+  const maxAcceptAcc = (opts && opts.maxAcceptAccuracy) || (requireExact ? 80 : 50000);
   return new Promise((resolve) => {
     if (!navigator.geolocation) {
       return resolve(detailed ? { error: 'unsupported' } : null);
@@ -316,6 +322,10 @@ function getPosition(opts) {
       done = true;
       if (watchId != null) {
         try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
+      }
+      if (value && !value.error && requireExact && value.accuracy > maxAcceptAcc) {
+        resolve({ error: 'coarse' });
+        return;
       }
       resolve(value);
     };
@@ -336,7 +346,7 @@ function getPosition(opts) {
         setTimeout(() => finish(best || (detailed ? { error: 'timeout' } : null)), maxWaitMs);
       },
       (err) => finish(detailed ? { error: geoErrorCode(err) } : null),
-      { enableHighAccuracy: true, timeout: Math.min(12000, maxWaitMs), maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: Math.min(15000, maxWaitMs), maximumAge: 0 }
     );
   });
 }
@@ -637,7 +647,13 @@ document.getElementById('btnCheckStatus').onclick = async () => {
   AnalysisTheater.start();
   document.getElementById('statusLine').textContent = T('جاري تحديد الموقع…');
   try {
-    const coords = await getPosition({ targetAccuracy: 40, maxWaitMs: 20000 });
+    const coords = await getPosition({
+      detailed: true,
+      requireExact: true,
+      targetAccuracy: 20,
+      maxAcceptAccuracy: 80,
+      maxWaitMs: 35000,
+    });
     if (!coords || coords.error) {
       const err = coords && coords.error;
       throw new Error(
@@ -645,7 +661,9 @@ document.getElementById('btnCheckStatus').onclick = async () => {
           ? T('المتصفح رفض إذن الموقع. من أيقونة القفل بجانب الرابط اسمح بالموقع ثم أعد الفحص.')
           : err === 'timeout'
             ? T('انتهت مهلة تحديد الموقع. تأكد من تفعيل GPS/الموقع وأعد الفحص.')
-            : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.')
+            : err === 'coarse'
+              ? T('الموقع تقريبي من الشبكة وليس GPS. فعّل الموقع الدقيق على الجوال وفي مكان مفتوح ثم أعد الفحص.')
+              : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.')
       );
     }
     const fixed = realLocation(coords);
@@ -771,17 +789,25 @@ document.getElementById('runSpeed').onclick = async () => {
       LiveModal.setStep('locate', T('جاري تحديد موقعك…'), 10);
       status.textContent = T('تحديد الموقع للخريطة…');
       // Wait for real GPS so the map point is exact (not a city-level IP guess).
-      loc = await getPosition({ detailed: true, targetAccuracy: 40, maxWaitMs: 20000 });
+      loc = await getPosition({
+        detailed: true,
+        requireExact: true,
+        targetAccuracy: 20,
+        maxAcceptAccuracy: 80,
+        maxWaitMs: 35000,
+      });
       if (!locOk(loc)) {
         const why = (loc && loc.error) || 'unavailable';
         const tip = why === 'denied'
           ? T('المتصفح رفض إذن الموقع. من أيقونة القفل بجانب الرابط اسمح بالموقع ثم أعد الفحص.')
           : why === 'timeout'
           ? T('انتهت مهلة تحديد الموقع. تأكد من تفعيل GPS/الموقع وأعد الفحص.')
+          : why === 'coarse'
+          ? T('الموقع تقريبي من الشبكة وليس GPS. فعّل الموقع الدقيق على الجوال وفي مكان مفتوح ثم أعد الفحص.')
           : T('تعذر الحصول على الموقع. اسمح بالإذن من المتصفح وأعد الفحص.');
         saveInfo.hidden = false;
         saveInfo.textContent = tip + ' ' + T('يمكنك إلغاء «مشاركة الموقع» للمتابعة بدون خريطة.');
-        throw new Error(T('يلزم إذن الموقع لرسم القياس على الخريطة.'));
+        throw new Error(T('يلزم GPS دقيق لرسم موقعك الحقيقي على الخريطة.'));
       }
       const real = realLocation(loc);
       if (!real) {
@@ -886,13 +912,17 @@ document.getElementById('runSpeed').onclick = async () => {
 
     saveInfo.hidden = false;
     if (saved.shared && locOk(loc)) {
-      const mapHref = mapLinkWithExactPoint(loc.latitude, loc.longitude, loc.accuracy);
+      const pinLat = (saved.lat != null) ? saved.lat : loc.latitude;
+      const pinLon = (saved.lon != null) ? saved.lon : loc.longitude;
+      const pinAcc = (saved.accuracy_m != null) ? saved.accuracy_m : loc.accuracy;
+      rememberExactMapPoint(pinLat, pinLon, pinAcc);
+      const mapHref = mapLinkWithExactPoint(pinLat, pinLon, pinAcc);
       saveInfo.innerHTML =
         '<div class="loc-pin-card">' +
           '<strong>' + escHtml(T('موقعك هنا')) + '</strong>' +
-          '<p class="muted" style="margin:0.35rem 0">' +
-            escHtml(T('تم الرسم على الخريطة (خلية {cell}).', {cell: saved.cell_id || ''})) +
-            ' · ±' + Math.round(loc.accuracy) + ' m' +
+          '<p class="muted" style="margin:0.35rem 0" dir="ltr">' +
+            Number(pinLat).toFixed(7) + ', ' + Number(pinLon).toFixed(7) +
+            ' · ±' + Math.round(pinAcc) + ' m' +
           '</p>' +
           '<a class="primary loc-pin-btn" href="' + mapHref + '">' +
             escHtml(T('اضغط لعرض موقعك على الخريطة')) +
